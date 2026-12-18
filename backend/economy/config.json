@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "default_preset": "balanced_crisis",
+  "lever_costs_millions": {
+    "water_supply": 20,
+    "tariffs_freeze": 0,
+    "tax_relief": 0,
+    "open_sensors": 0,
+    "plant_mode": 0,
+    "timeline": 0,
+    "guilt": 0,
+    "protest_moratorium": 0
+  },
+  "presets": {
+    "balanced_crisis": {
+      "title": "Сбалансированный кризис",
+      "description": "Базовый сценарий: резервы перекрывают смету с запасом для торга и коалиций.",
+      "project_cost_millions": 1000,
+      "budgets_millions": {
+        "city_administration": 150,
+        "industrial_holding": 650,
+        "regional_government": 430,
+        "city_residents": 0,
+        "environmental_ngo": 50
+      },
+      "targets_millions": {
+        "city_administration": {
+          "comfort_range": "60–100",
+          "holding_demand": "450–550",
+          "region_demand": "280–350"
+        },
+        "industrial_holding": {
+          "comfort_range": "450–550",
+          "tax_relief_threshold": 500
+        },
+        "regional_government": {
+          "comfort_range": "280–350",
+          "holding_min": "450–500",
+          "holding_tax_relief_min": 500
+        }
+      }
+    },
+    "hard_deficit": {
+      "title": "Жёсткий дефицит",
+      "description": "Антикризисный режим: суммарных резервов хватает впритык, любые доп. меры требуют жёстких компромиссов.",
+      "project_cost_millions": 1000,
+      "budgets_millions": {
+        "city_administration": 120,
+        "industrial_holding": 540,
+        "regional_government": 370,
+        "city_residents": 0,
+        "environmental_ngo": 40
+      },
+      "targets_millions": {
+        "city_administration": {
+          "comfort_range": "50–90",
+          "holding_demand": "450–520",
+          "region_demand": "300–360"
+        },
+        "industrial_holding": {
+          "comfort_range": "400–500",
+          "tax_relief_threshold": 450
+        },
+        "regional_government": {
+          "comfort_range": "260–340",
+          "holding_min": "450–500",
+          "holding_tax_relief_min": 450
+        }
+      }
+    },
+    "rich_holding": {
+      "title": "Богатый холдинг",
+      "description": "Ресурсный перекос: у государства ограниченный бюджет, ключевую долю несёт холдинг в обмен на условия.",
+      "project_cost_millions": 1000,
+      "budgets_millions": {
+        "city_administration": 100,
+        "industrial_holding": 880,
+        "regional_government": 250,
+        "city_residents": 0,
+        "environmental_ngo": 50
+      },
+      "targets_millions": {
+        "city_administration": {
+          "comfort_range": "40–80",
+          "holding_demand": "650–750",
+          "region_demand": "180–240"
+        },
+        "industrial_holding": {
+          "comfort_range": "600–720",
+          "tax_relief_threshold": 650
+        },
+        "regional_government": {
+          "comfort_range": "180–230",
+          "holding_min": "650–700",
+          "holding_tax_relief_min": 650
+        }
+      }
+    }
+  }
+}

@@ -3,13 +3,30 @@
 import json
 from pathlib import Path
 
+from economy import project_cost_rub, role_budget_millions, role_targets
 from negotiation_game.engine import validate_bargaining_config
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = json.loads(
     (Path(__file__).with_name("scenario.json")).read_text(encoding="utf-8")
 )
-ROLES = CONFIG["roles"]
+
+
+def _hydrate_role(role: dict) -> dict:
+    """Подставляет бюджеты и целевые ориентиры роли из единого конфига экономики."""
+    role_id = role["player_id"]
+    budget = role_budget_millions(role_id)
+    tokens = {"budget_millions": budget, **role_targets(role_id)}
+    return {
+        **role,
+        "budget_millions": budget,
+        "personal_context": role["personal_context"].format(**tokens),
+        "personal_history": [item.format(**tokens) for item in role["personal_history"]],
+        "prompt": role["prompt"].format(**tokens),
+    }
+
+
+ROLES = [_hydrate_role(role) for role in CONFIG["roles"]]
 ROLE_IDS = {role["player_id"] for role in ROLES}
 SCENARIO_OPTION_KEYS = frozenset({"max_rounds", "bargaining_order"})
 
@@ -36,19 +53,9 @@ def game_settings(overrides: dict | None = None) -> dict:
         "bargaining_order": bargaining_order,
         "components": [
             {
-                "id": "water_supply",
-                "name": "Вода и заморозка тарифов",
-                "cost": raw["water_cost"] * 1_000_000,
-            },
-            {
-                "id": "independent_monitoring",
-                "name": "Независимый мониторинг",
-                "cost": raw["monitoring_cost"] * 1_000_000,
-            },
-            {
                 "id": "reconstruction",
                 "name": "Реконструкция очистных",
-                "cost": raw["reconstruction_cost"] * 1_000_000,
+                "cost": int(project_cost_rub()),
             },
         ],
     }

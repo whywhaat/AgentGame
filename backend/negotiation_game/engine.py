@@ -7,6 +7,7 @@ import random
 from contextlib import nullcontext
 from typing import Any, Literal
 
+from economy import lever_cost_rub, project_cost_rub
 from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, ValidationError
@@ -34,7 +35,7 @@ from .schemas import (
     strip_custom_instruction,
 )
 
-DEFAULT_PROJECT_COST = 270_000_000.0  # 270 млн руб. по умолчанию
+DEFAULT_PROJECT_COST = project_cost_rub()  # Единая смета по умолчанию из economy/config.json
 DEFAULT_VOTING_TEMPERATURE = 0.1
 BargainingOrder = Literal["round_robin", "dynamic"]
 BARGAINING_ORDERS: tuple[BargainingOrder, ...] = ("round_robin", "dynamic")
@@ -195,7 +196,7 @@ def _get_default_settings() -> dict:
                 "aliases": ["вода", "водоснабжение", "питьевая_вода", "water", "water_supply"],
                 "type": "bool",
                 "owner": "Администрация города N",
-                "cost": 20_000_000.0,
+                "cost": lever_cost_rub("water_supply"),
                 "default": False,
                 "description": "Внебюджетная доставка чистой питьевой воды жителям моногорода до ввода сооружений",
             },
