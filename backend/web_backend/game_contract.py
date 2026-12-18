@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, Strict
 
 from consequences_model import forecast
 from consequences_model.catalog import HORIZON_MONTHS, SUBSYSTEM_LABELS, TIMELINE_MONTHS
+from economy import spent_on_role_levers_rub
 from negotiation_game.engine import _get_default_settings
 from negotiation_game.rules import is_owner
 
@@ -278,10 +279,8 @@ def questionnaire_levers() -> list[dict]:
             if lever["id"] == "timeline" else lever for lever in LEVERS]
 
 
-def spent_on_conditions(levers: list[dict], values: dict) -> int:
-    return sum(int(lever.get("cost", 0)) for lever in levers
-               if values[lever["id"]] is True
-               or (type(values[lever["id"]]) is int and values[lever["id"]] > 0))
+def spent_on_conditions(role_id: str, values: dict) -> int:
+    return spent_on_role_levers_rub(role_id, values)
 
 
 def validate_setup_settings(settings: SetupSettings) -> tuple[dict, list]:
@@ -304,7 +303,7 @@ def validate_setup_settings(settings: SetupSettings) -> tuple[dict, list]:
         roles.append({"role_id": role_id, "answers": values,
                       "conditions": conditions, "pledged_rub": values.get("start_money", 0) * MILLION,
                       "strategy": build_strategy(role_id, values, levers, role["budget_millions"]),
-                      "spent_on_conditions_rub": spent_on_conditions(levers, conditions)})
+                      "spent_on_conditions_rub": spent_on_conditions(role_id, conditions)})
     return {"setup_mode": settings.mode, "roles": roles}, []
 
 

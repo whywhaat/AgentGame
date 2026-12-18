@@ -4,6 +4,8 @@
 изменяют состояние.
 """
 
+from economy import lever_effect_summary
+
 from .rules import contribution_limit, is_owner, project_funding
 
 
@@ -54,33 +56,60 @@ def _funding_math_lines(state: dict, total_cost: float) -> list[str]:
     return lines
 
 
+def _signed_money(amount: float) -> str:
+    if amount > 0:
+        return f"+{format_money(amount)}"
+    if amount < 0:
+        return f"−{format_money(abs(amount))}"
+    return "0 руб."
+
+
+def _format_modifiers(modifiers: list[dict], levers_config: list[dict] | None = None) -> str:
+    if not modifiers:
+        return ""
+    titles = {lev["id"]: lev["title"] for lev in (levers_config or ())}
+    parts = [f"{titles.get(m['lever_id'], m['lever_id'])}: {_signed_money(m['delta_rub'])}" for m in modifiers]
+    return "; ".join(parts)
+
+
 def render_profile(profile, state, speaker):
     attrs = profile.get("attrs", {})
     base_budget = profile.get("money", 0)
     p_state = state.get("players", {}).get(speaker, {})
     current_contrib = p_state.get("contribution") or 0.0
     spent_on_levers = p_state.get("spent_on_levers", 0.0)
+    budget_delta = p_state.get("budget_delta", -spent_on_levers)
+    effective_budget = p_state.get("effective_budget")
+    if effective_budget is None:
+        effective_budget = max(0.0, base_budget + budget_delta)
+    modifiers = p_state.get("budget_modifiers") or []
+    mod_note = f" ({_format_modifiers(modifiers)})" if modifiers else ""
     limit = contribution_limit(p_state)
     if limit is not None:
         lines = [
-            f"Базовый бюджет стороны: {format_money(base_budget)}",
-            f"Затраты на активированные обязательства: {format_money(spent_on_levers)}",
+            f"Стартовый резерв стороны: {format_money(base_budget)}",
+            f"Влияние активных условий на бюджет: {_signed_money(budget_delta)}{mod_note}",
+            f"Доступный бюджет с учётом условий: {format_money(effective_budget)}",
             f"Текущий зафиксированный взнос стороны в протоколе: {format_money(current_contrib)}",
             f"Доступно на взнос с учётом анкеты: {format_money(limit)}",
         ]
         if current_contrib > 0:
             lines.append(f"Ещё можно добавить к текущему взносу: {format_money(max(0.0, limit - current_contrib))}")
-        if spent_on_levers > 0 and limit < base_budget:
+        if budget_delta < 0 and limit < base_budget:
             lines.append(
-                f"Важно: {format_money(spent_on_levers)} уже занято на условия протокола, "
+                f"Важно: {format_money(abs(budget_delta))} занято на условия протокола, "
                 f"поэтому в фонд очистных вы можете внести не более {format_money(limit)} (не обещайте {format_money(base_budget)}!)."
             )
+        elif budget_delta > 0:
+            lines.append(
+                f"Важно: за счёт условий протокола ваш доступный резерв увеличен до {format_money(effective_budget)} "
+                f"(текущий потолок взноса: {format_money(limit)})."
+            )
         return "\n".join(lines)
-    effective_budget = max(0.0, base_budget - spent_on_levers)
 
     lines = [
-        f"Базовый бюджет стороны: {format_money(base_budget)}",
-        f"Затраты на активированные обязательства: {format_money(spent_on_levers)}",
+        f"Стартовый резерв стороны: {format_money(base_budget)}",
+        f"Влияние активных условий на бюджет: {_signed_money(budget_delta)}{mod_note}",
         f"Текущий зафиксированный взнос стороны в протоколе: {format_money(current_contrib)}",
         f"Доступно на взнос в очистные сооружения: {format_money(effective_budget)}",
         f"Минимально приемлемая доля в проекте: {attrs.get('min_share', 0):g}%",
@@ -100,10 +129,15 @@ def render_player_levers(speaker: str, levers_config: list[dict], current_levers
     lines = ["ВАШИ ПАРАМЕТРЫ ПРОЕКТА (меняются через own_conditions):"]
     for lev in owned:
         curr_val = current_levers.get(lev["id"], lev.get("default"))
+        effect = lev.get("effect_hint") or lever_effect_summary(lev["id"])
         cost_info = (
-            f"; списание из вашего бюджета: {format_money(lev['cost'])} (не в фонд очистных)"
-            if lev.get("cost")
-            else ""
+            f"; эффект на бюджет: {effect}"
+            if effect
+            else (
+                f"; списание из вашего бюджета: {format_money(lev['cost'])} (не в фонд очистных)"
+                if lev.get("cost")
+                else ""
+            )
         )
         constraints = []
         if "allowed" in lev:
@@ -135,6 +169,9 @@ def render_other_levers(speaker: str, levers_config: list[dict], current_levers:
             constraints.append(f"значения: {lev['allowed']}")
         if "min_value" in lev or "max_value" in lev:
             constraints.append(f"диапазон: {lev.get('min_value')}–{lev.get('max_value')}")
+        effect = lev.get("effect_hint") or lever_effect_summary(lev["id"])
+        if effect:
+            constraints.append(effect)
         constraints_str = f"; {'; '.join(constraints)}" if constraints else ""
         lines.append(
             f"- {lev['title']} -> владелец: {owner_name} (lever_id={lev['id']}{target_note}, "
@@ -149,9 +186,13 @@ def render_calculator(state: dict, total_cost: float) -> str:
         c = p_data.get("contribution") or 0.0
         s = p_data.get("share") or 0.0
         spent = p_data.get("spent_on_levers", 0.0)
-        spent_str = f", доп. расход на условия: {format_money(spent)}" if spent > 0 else ""
+        delta = p_data.get("budget_delta", -spent)
+        if delta != 0:
+            delta_str = f", поправка бюджета от условий: {_signed_money(delta)}"
+        else:
+            delta_str = ""
         c_str = format_money(c) if c > 0 else "0 руб."
-        player_lines.append(f"- {name}: {c_str} ({s:.1f}%{spent_str})")
+        player_lines.append(f"- {name}: {c_str} ({s:.1f}%{delta_str})")
 
     total_c, deficit = project_funding(state, total_cost)
     if deficit > 0:
@@ -177,7 +218,12 @@ def render_state(state: dict, levers_config: list[dict], total_cost: float) -> s
         lid = lev["id"]
         val = current_levers.get(lid, lev.get("default"))
         owner = lev["owner"]
-        cost_note = f", расход: {format_money(lev['cost'])}" if lev.get("cost") else ""
+        effect = lev.get("effect_hint") or lever_effect_summary(lid)
+        cost_note = (
+            f", {effect}"
+            if effect
+            else (f", расход: {format_money(lev['cost'])}" if lev.get("cost") else "")
+        )
 
         if lev["type"] == "bool":
             status_mark = "ВКЛЮЧЕНО" if val else "НЕ ВКЛЮЧЕНО"
@@ -232,7 +278,12 @@ def render_draft_treaty(state: dict, levers_config: list[dict], total_cost: floa
         val = current_levers.get(lid, lev.get("default"))
         owner = lev["owner"]
         desc = lev.get("description", "")
-        cost_info = f", расход стороны {owner}: {format_money(lev['cost'])}" if lev.get("cost") else ""
+        effect = lev.get("effect_hint") or lever_effect_summary(lid)
+        cost_info = (
+            f", {effect}"
+            if effect
+            else (f", расход стороны {owner}: {format_money(lev['cost'])}" if lev.get("cost") else "")
+        )
 
         if lev["type"] == "bool":
             if val:
@@ -265,6 +316,10 @@ def render_voter_checklist(speaker: str, profile: dict, state: dict, levers_conf
     my_contrib = p_state.get("contribution") or 0.0
     my_share = p_state.get("share") or 0.0
     my_spent_levers = p_state.get("spent_on_levers", 0.0)
+    budget_delta = p_state.get("budget_delta", -my_spent_levers)
+    effective_budget = p_state.get("effective_budget")
+    if effective_budget is None:
+        effective_budget = max(0.0, profile.get("money", 0) + budget_delta)
     base_budget = profile.get("money", 0)
 
     collected, deficit = project_funding(state, total_cost)
@@ -282,7 +337,8 @@ def render_voter_checklist(speaker: str, profile: dict, state: dict, levers_conf
 
     lines = [
         f"ПЕРСОНАЛЬНЫЙ ЧЕК-ЛИСТ ДЛЯ СТОРОНЫ «{speaker}»:",
-        f"1. Твои затраты: взнос {format_money(my_contrib)} + обязательства {format_money(my_spent_levers)} = {format_money(my_contrib + my_spent_levers)} (из бюджета {format_money(base_budget)}).",
+        f"1. Твои финансы: взнос {format_money(my_contrib)}, поправка от условий {_signed_money(budget_delta)} "
+        f"(доступный бюджет {format_money(effective_budget)} при стартовом резерве {format_money(base_budget)}).",
         f"2. {financial_line}",
         f"3. Статус бюджета проекта: {deficit_info}.",
         "4. Статус ключевых нефинансовых пунктов (обрати внимание на утверждённые гарантии в разделе 2 выше):",
@@ -370,6 +426,11 @@ def render_history(history: list, *, recent_limit: int | None = None) -> str:
                     details.append(f"Ответ на требование {d_id}: {label} ({decision})")
                 elif kind == "DEMAND_WITHDRAWN":
                     details.append(f"Отозвано требование {a.get('demand_id', '')}")
+                elif kind == "PLEDGE_ADJUSTED":
+                    details.append(
+                        f"Автокоррекция взноса {a.get('player')}: "
+                        f"{format_money(a.get('old_contribution'))} -> {format_money(a.get('new_contribution'))}"
+                    )
                 elif kind == "REJECTED":
                     details.append(f"ОТКЛОНЕНО: {a.get('reason')}")
 
@@ -416,6 +477,11 @@ def format_action_badge(actions: list) -> str:
             decision = a.get("decision", "")
             label = DEMAND_DECISION_LABELS.get(decision, decision)
             items.append(f"Ответ на {a.get('demand_id', '')}: {label}")
+        elif k == "PLEDGE_ADJUSTED":
+            items.append(
+                f"Автокоррекция {a.get('player')}: "
+                f"{format_money(a.get('old_contribution'))} -> {format_money(a.get('new_contribution'))}"
+            )
         elif k == "DEMAND_WITHDRAWN":
             items.append(f"Отозвано требование {a.get('demand_id', '')}")
     return f" 📝 *[{', '.join(items)}]*" if items else ""

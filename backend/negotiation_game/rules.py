@@ -6,6 +6,8 @@ prepare_player_turn возвращает новое состояние и дей
 import copy
 import math
 
+from economy import role_budget_breakdown
+
 from .schemas import PlayerTurn
 
 
@@ -35,7 +37,62 @@ def contribution_limit(player: dict) -> float | None:
     cap = player.get("contribution_cap")
     if cap is None:
         return None
-    return min(cap, max(0, player["max_budget"] - player["spent_on_levers"]))
+    base = float(player.get("max_budget", 0.0))
+    effective = player.get("effective_budget")
+    if effective is None:
+        effective = max(0.0, base - float(player.get("spent_on_levers", 0.0)))
+    external_bonus = max(0.0, float(player.get("external_bonus", 0.0)))
+    effective_cap = effective if cap >= base - 1e-6 else cap + external_bonus
+    return max(0.0, min(effective_cap, effective))
+
+
+def sync_player_budgets(
+    state: dict,
+    total_cost: float,
+    *,
+    speaker: str | None = None,
+    old_breakdowns: dict[str, dict] | None = None,
+) -> list[dict]:
+    """Пересчитывает динамические бюджеты всех игроков от state['levers'] и откатывает превышения у других ролей."""
+    id_by_name = {name: role_id for role_id, name in state.get("player_ids", {}).items()}
+    levers = state.get("levers", {})
+    adjustments: list[dict] = []
+
+    for name, p_state in state.get("players", {}).items():
+        role_id = id_by_name.get(name, name)
+        base_budget = float(p_state.get("max_budget") or 0.0)
+        bd = role_budget_breakdown(role_id, base_budget, levers)
+        if old_breakdowns and name in old_breakdowns:
+            old_delta = float(old_breakdowns[name]["delta"])
+            if bd["raw_effective"] < -1e-6 and bd["delta"] < old_delta - 1e-6:
+                if speaker is not None and name != speaker:
+                    raise ValueError(f"У стороны {name} недостаточно бюджета для выбранного условия")
+                raise ValueError(f"Недостаточно бюджета {name} для выбранного условия")
+
+        p_state["spent_on_levers"] = bd["spent_on_levers"]
+        p_state["budget_delta"] = bd["delta"]
+        p_state["external_bonus"] = bd["external_bonus"]
+        p_state["effective_budget"] = bd["effective_budget"]
+        p_state["budget_modifiers"] = bd["modifiers"]
+
+        if speaker is not None and name != speaker and p_state.get("contribution") is not None:
+            limit = contribution_limit(p_state)
+            ceiling = bd["effective_budget"] if limit is None else limit
+            old_contrib = float(p_state["contribution"])
+            if old_contrib > ceiling + 1e-6:
+                new_contrib = float(ceiling)
+                p_state["contribution"] = new_contrib
+                p_state["share"] = round(new_contrib / total_cost * 100, 2) if total_cost else 0.0
+                adjustments.append(
+                    {
+                        "kind": "PLEDGE_ADJUSTED",
+                        "player": name,
+                        "old_contribution": old_contrib,
+                        "new_contribution": new_contrib,
+                        "share": p_state["share"],
+                    }
+                )
+    return adjustments
 
 
 def questionnaire_game(state: dict) -> bool:
@@ -80,14 +137,35 @@ def prepare_player_turn(answer: PlayerTurn, speaker: str, state: dict,
     candidate = copy.deepcopy(state)
     applied = []
     conditions = {lev["id"]: lev for lev in levers_config}
+    id_by_name = {name: role_id for role_id, name in candidate.get("player_ids", {}).items()}
+    old_breakdowns = {
+        name: role_budget_breakdown(
+            id_by_name.get(name, name),
+            float(p_state.get("max_budget") or 0.0),
+            candidate.get("levers", {}),
+        )
+        for name, p_state in candidate.get("players", {}).items()
+    }
 
-    def money(value, player):
+    def money(value, target_player):
         rubles = value * 1_000_000.0
-        if not math.isfinite(rubles):
-            raise ValueError("Сумма слишком велика")
-        budget = state["players"][player].get("max_budget")
-        if budget is not None and rubles > budget:
-            raise ValueError(f"Взнос {player} превышает бюджет")
+        if not math.isfinite(rubles) or rubles < 0:
+            raise ValueError("Некорректная сумма взноса")
+        p_state = candidate["players"][target_player]
+        budget = p_state.get("effective_budget")
+        if budget is None:
+            budget = p_state.get("max_budget")
+        if target_player == speaker:
+            limit = contribution_limit(p_state)
+            ceiling = float(budget) if limit is None else (
+                limit if budget is None else min(float(budget), limit)
+            )
+            if ceiling is not None and rubles > ceiling + 1e-6:
+                raise ValueError(f"Взнос {target_player} превышает допустимый потолок {ceiling / 1_000_000:g} млн ₽.")
+        elif budget is not None and rubles > float(budget) + 1e-6:
+            raise ValueError(
+                f"Требуемый взнос {target_player} превышает доступный бюджет {float(budget) / 1_000_000:g} млн ₽."
+            )
         return rubles
 
     def condition_value(lever_id, value, owner):
@@ -105,27 +183,30 @@ def prepare_player_turn(answer: PlayerTurn, speaker: str, state: dict,
             raise ValueError(f"Значение {lever_id} вне допустимого диапазона")
         return lev
 
+    for lever_id, value in answer.own_levers.items():
+        lev = condition_value(lever_id, value, speaker)
+        candidate["levers"][lever_id] = value
+        applied.append({"kind": "LEVER", "lever_id": lever_id,
+                        "title": lev["title"], "value": value})
+
+    adjustments = sync_player_budgets(
+        candidate,
+        total_cost,
+        speaker=speaker,
+        old_breakdowns=old_breakdowns,
+    )
+    applied.extend(adjustments)
+
     if answer.own_contribution_millions is not None:
         value = money(answer.own_contribution_millions, speaker)
         candidate["players"][speaker].update(
             contribution=value, share=round(value / total_cost * 100, 2) if total_cost else 0.0)
         applied.append({"kind": "PLEDGE", "player": speaker, "contribution": value,
                         "share": candidate["players"][speaker]["share"]})
-    for lever_id, value in answer.own_levers.items():
-        lev = condition_value(lever_id, value, speaker)
-        candidate["levers"][lever_id] = value
-        applied.append({"kind": "LEVER", "lever_id": lever_id,
-                        "title": lev["title"], "value": value})
-    # Пересчитываем расходы по всем включённым собственным условиям.
+
     player = candidate["players"][speaker]
-    player["spent_on_levers"] = sum(
-        float(lev.get("cost", 0)) for lev in levers_config
-        if is_owner(lev["owner"], speaker)
-        and (candidate["levers"].get(lev["id"]) is True
-             or (type(candidate["levers"].get(lev["id"])) is int
-                 and candidate["levers"][lev["id"]] > 0)))
     limit = contribution_limit(player)
-    if limit is not None and (player["contribution"] or 0) > limit:
+    if limit is not None and (player["contribution"] or 0) > limit + 1e-6:
         raise ValueError(f"Взнос {speaker} превышает допустимый потолок {limit / 1_000_000:g} млн ₽.")
 
     existing = {d["id"]: d for d in candidate["demands"]}

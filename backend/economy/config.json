@@ -1,15 +1,48 @@
 {
-  "version": 1,
+  "version": 2,
   "default_preset": "balanced_crisis",
-  "lever_costs_millions": {
-    "water_supply": 20,
-    "tariffs_freeze": 0,
-    "tax_relief": 0,
-    "open_sensors": 0,
-    "plant_mode": 0,
-    "timeline": 0,
-    "guilt": 0,
-    "protest_moratorium": 0
+  "lever_effects": {
+    "water_supply": {
+      "when_true": {
+        "city_administration": -50
+      }
+    },
+    "tariffs_freeze": {
+      "when_true": {
+        "city_administration": -40
+      }
+    },
+    "open_sensors": {
+      "when_true": {
+        "environmental_ngo": -30
+      }
+    },
+    "tax_relief": {
+      "when_true": {
+        "industrial_holding": 80,
+        "regional_government": -40
+      }
+    },
+    "plant_mode": {
+      "by_value": {
+        "70%": {
+          "industrial_holding": -60
+        },
+        "100%": {}
+      }
+    },
+    "timeline": {
+      "interpolation": {
+        "role_id": "industrial_holding",
+        "baseline": 36,
+        "min_months": 24,
+        "min_delta": -50,
+        "max_months": 48,
+        "max_delta": 40
+      }
+    },
+    "guilt": {},
+    "protest_moratorium": {}
   },
   "presets": {
     "balanced_crisis": {
@@ -25,7 +58,7 @@
       },
       "targets_millions": {
         "city_administration": {
-          "comfort_range": "60–100",
+          "comfort_range": "40–60",
           "holding_demand": "450–550",
           "region_demand": "280–350"
         },
@@ -53,7 +86,7 @@
       },
       "targets_millions": {
         "city_administration": {
-          "comfort_range": "50–90",
+          "comfort_range": "20–40",
           "holding_demand": "450–520",
           "region_demand": "300–360"
         },
@@ -81,7 +114,7 @@
       },
       "targets_millions": {
         "city_administration": {
-          "comfort_range": "40–80",
+          "comfort_range": "10–50",
           "holding_demand": "650–750",
           "region_demand": "180–240"
         },

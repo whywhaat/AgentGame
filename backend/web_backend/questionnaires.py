@@ -6,7 +6,7 @@ from pathlib import Path
 from consequences_model.catalog import TIMELINE_MONTHS
 from economy import (
     MILLION,
-    admin_cap_with_water_millions,
+    effective_budget_millions,
     lever_cost_millions,
     project_cost_millions,
     role_budget_millions,
@@ -24,7 +24,8 @@ QUESTIONNAIRES = json.loads(Path(__file__).with_name("questionnaires.json").read
 MAX_CUSTOM_INSTRUCTIONS = 6000
 PROJECT_COST_M = project_cost_millions()
 WATER_COST_M = lever_cost_millions("water_supply")
-ADMIN_WATER_CAP_M = admin_cap_with_water_millions()
+TARIFFS_COST_M = lever_cost_millions("tariffs_freeze")
+SENSORS_COST_M = lever_cost_millions("open_sensors")
 
 ROLE_DESCRIPTIONS = {
     "city_administration": (
@@ -86,13 +87,21 @@ for role in ROLES:
             elif field_id == "max_money" and role_id == "industrial_holding":
                 field["label"] = field["label"].replace("650 млн ₽", f"{_format_millions(budget)} млн ₽")
         elif field_id == "water_supply" and role_id == "city_administration":
+            no_tariffs_cap = effective_budget_millions(role_id, budget, {"water_supply": True, "tariffs_freeze": False})
+            with_tariffs_cap = effective_budget_millions(role_id, budget, {"water_supply": True, "tariffs_freeze": True})
             field["options"][0]["label"] = (
                 f"Обязательно включить в протокол (стоит {WATER_COST_M} млн ₽ из бюджета города; "
-                f"на софинансирование очистных останется до {ADMIN_WATER_CAP_M} млн ₽)"
+                f"останется до {with_tariffs_cap} млн ₽ при заморозке тарифов или до {no_tariffs_cap} млн ₽ без неё)"
             )
             field["options"][1]["label"] = (
-                f"Не включать в протокол (сохранить все {budget} млн ₽ бюджета города "
-                "на реконструкцию очистных сооружений)"
+                f"Не включать в протокол (сохранить эти {WATER_COST_M} млн ₽ в бюджете города)"
+            )
+        elif field_id == "tariffs_freeze" and role_id == "city_administration":
+            field["options"][0]["label"] = (
+                f"Заморозить тарифы (стоит {TARIFFS_COST_M} млн ₽ субсидии из бюджета города; защита жителей от роста платежей)"
+            )
+            field["options"][1]["label"] = (
+                f"Не замораживать тарифы (сэкономить {TARIFFS_COST_M} млн ₽ в бюджете города, допустив рост тарифов)"
             )
         elif field_id == "timeline":
             minimum, maximum = TIMELINE_MONTHS
@@ -101,12 +110,31 @@ for role in ROLES:
                 field["hint"] = EXTENDED_TIMELINE_CONDITIONS[role_id].capitalize() + "."
 
     if "max_money" in defaults:
-        max_allowed = ADMIN_WATER_CAP_M if (role_id == "city_administration" and defaults.get("water_supply")) else budget
+        if role_id == "city_administration":
+            max_allowed = effective_budget_millions(
+                role_id,
+                budget,
+                {
+                    "water_supply": bool(defaults.get("water_supply")),
+                    "tariffs_freeze": bool(defaults.get("tariffs_freeze")),
+                },
+            )
+        else:
+            max_allowed = budget
         defaults["max_money"] = min(defaults["max_money"], max_allowed)
         if "comfort_money" in defaults:
             defaults["comfort_money"] = min(defaults["comfort_money"], defaults["max_money"])
         if "start_money" in defaults:
-            defaults["start_money"] = min(defaults["start_money"], defaults["max_money"])
+            start_cap = effective_budget_millions(
+                role_id,
+                budget,
+                {
+                    key: defaults[key]
+                    for key in ("plant_mode", "timeline", "water_supply", "tariffs_freeze", "open_sensors")
+                    if key in defaults
+                },
+            )
+            defaults["start_money"] = min(defaults["start_money"], defaults["max_money"], start_cap)
 
 VOTING_STRATEGY = (
     "[4. ТАКТИКА, АРГУМЕНТЫ И ФИНАЛЬНОЕ ГОЛОСОВАНИЕ]\n"
@@ -157,12 +185,37 @@ def questionnaire_answers(submitted: dict) -> tuple[dict, list]:
 
         if "max_money" in normalized:
             cap = normalized["max_money"]
+            role_budget = role_budget_millions(role_id)
             if cap < normalized.get("comfort_money", 0):
                 reject([role_id, "max_money"], "Потолок взноса должен быть не ниже комфортного взноса.")
             if normalized.get("start_money", 0) > cap:
                 reject([role_id, "start_money"], "Стартовый взнос не может превышать потолок.")
-            if role_id == "city_administration" and normalized.get("water_supply") and cap > ADMIN_WATER_CAP_M:
-                reject([role_id, "max_money"], f"При подвозе воды допустимый взнос города — до {ADMIN_WATER_CAP_M} млн ₽.")
+            if role_id == "city_administration":
+                admin_limit = effective_budget_millions(
+                    role_id,
+                    role_budget,
+                    {
+                        "water_supply": bool(normalized.get("water_supply")),
+                        "tariffs_freeze": bool(normalized.get("tariffs_freeze")),
+                    },
+                )
+                if cap > admin_limit:
+                    reject(
+                        [role_id, "max_money"],
+                        f"С учётом выбранных условий (подвоз воды / заморозка тарифов) допустимый взнос города — до {admin_limit} млн ₽.",
+                    )
+            if "start_money" in normalized:
+                start_levers = {
+                    key: normalized[key]
+                    for key in ("plant_mode", "timeline", "water_supply", "tariffs_freeze", "open_sensors")
+                    if key in normalized
+                }
+                start_limit = effective_budget_millions(role_id, role_budget, start_levers)
+                if normalized["start_money"] > start_limit:
+                    reject(
+                        [role_id, "start_money"],
+                        f"С учётом выбранных стартовых условий доступный стартовый взнос — до {start_limit} млн ₽.",
+                    )
         answers[role_id] = normalized
     return answers, errors
 
@@ -195,7 +248,7 @@ def vote_objections(role_id: str, answers: dict, state: dict) -> list[str]:
             pledge = state["players"][state["player_ids"][target_id]]["contribution"] or 0
             # Принудительное вето срабатывает при существенном недоборе; рабочее отклонение 10-20 млн остаётся на усмотрение модели.
             if pledge < minimum * MILLION and (
-                total_pledged < 0.80 * total_cost or pledge < max(0, minimum - 20) * MILLION
+                total_pledged < 0.80 * total_cost or pledge < max(0, minimum - 50) * MILLION
             ):
                 objections.append(f"взнос {target_name} существенно ниже {minimum} млн ₽")
     if role_id in {"regional_government", "city_residents", "environmental_ngo"} and timeline > answers["timeline"]:
@@ -235,18 +288,48 @@ def build_strategy(role_id: str, answers: dict, own_conditions: list[dict], budg
             percent = f" ({round(value / PROJECT_COST_M * 100)}% сметы)" if role_id != "regional_government" else ""
             return f"{value} млн ₽{percent}"
 
-        funding.append(f"- Доступный бюджет роли: {budget} млн ₽.")
-        water_supply = role_id == "city_administration" and answers["water_supply"]
-        cap = min(answers["max_money"], admin_cap_with_water_millions(budget_millions=budget)) if water_supply else answers["max_money"]
-        if water_supply:
-            funding.append(f"- Из бюджета города {WATER_COST_M} млн ₽ зарезервировано на подвоз питьевой воды (water_supply).")
+        funding.append(f"- Стартовый бюджет роли: {budget} млн ₽.")
+        if role_id == "city_administration":
+            start_effective = effective_budget_millions(
+                role_id,
+                budget,
+                {
+                    "water_supply": bool(answers["water_supply"]),
+                    "tariffs_freeze": bool(answers["tariffs_freeze"]),
+                },
+            )
+            cap = min(answers["max_money"], start_effective)
+            if answers["water_supply"]:
+                funding.append(f"- Из бюджета города {WATER_COST_M} млн ₽ зарезервировано на подвоз питьевой воды (water_supply).")
+            if answers["tariffs_freeze"]:
+                funding.append(f"- Из бюджета города {TARIFFS_COST_M} млн ₽ зарезервировано на заморозку тарифов ЖКХ (tariffs_freeze).")
+        else:
+            cap = answers["max_money"]
+        if role_id == "industrial_holding":
+            funding.append(
+                "- Влияние условий на ваш бюджет: снижение мощности до 70% стоит −60 млн ₽; "
+                "ускорение до 24 мес. стоит −50 млн ₽ (48 мес. даёт +40 млн ₽); "
+                "налоговые льготы от региона (tax_relief = true) увеличат ваш доступный бюджет на +80 млн ₽."
+            )
+        elif role_id == "regional_government":
+            funding.append(
+                "- Влияние условий на бюджеты: предоставление налоговых льгот (tax_relief = true) снизит бюджет области на −40 млн ₽, "
+                "но увеличит доступный бюджет холдинга на +80 млн ₽."
+            )
         if "start_money" in answers:
             funding.append(f"- Стартовое предложение взноса (Раунд 1): {amount(answers['start_money'])}.")
         comfort = answers["comfort_money"]
         funding.extend((
             f"- Комфортный целевой взнос: {amount(comfort)}.",
-            f"- ЖЕСТКИЙ ПОТОЛОК взноса (красная линия): не более {amount(cap)}.",
+            f"- ЖЕСТКИЙ ПОТОЛОК собственного взноса: не более {amount(cap)} (при получении внешних льгот может вырасти за счёт них).",
         ))
+    elif role_id == "environmental_ngo":
+        budget_ngo = role_budget_millions(role_id)
+        remaining = effective_budget_millions(role_id, budget_ngo, {"open_sensors": bool(answers.get("open_sensors"))})
+        funding.append(f"- Целевой грант Эко-НКО: {budget_ngo} млн ₽.")
+        if answers.get("open_sensors"):
+            funding.append(f"- На установку открытых датчиков (open_sensors = true) резервируется {SENSORS_COST_M} млн ₽.")
+        funding.append(f"- Доступный остаток гранта для возможного софинансирования сметы: до {remaining} млн ₽.")
     else:
         funding.append("- Финансовый взнос в смету: 0 млн ₽.")
 
