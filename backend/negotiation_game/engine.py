@@ -7,6 +7,7 @@ import random
 from contextlib import nullcontext
 from typing import Any, Literal
 
+from economy import lever_cost_rub, lever_effect_summary, project_cost_rub
 from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, ValidationError
@@ -22,7 +23,7 @@ from .report import (
     render_state,
     render_voter_checklist,
 )
-from .rules import is_owner, prepare_player_turn, project_funding
+from .rules import is_owner, prepare_player_turn, project_funding, sync_player_budgets
 from .schemas import (
     PlayerTurn,
     normalize_player_turn,
@@ -34,7 +35,7 @@ from .schemas import (
     strip_custom_instruction,
 )
 
-DEFAULT_PROJECT_COST = 270_000_000.0  # 270 млн руб. по умолчанию
+DEFAULT_PROJECT_COST = project_cost_rub()  # Единая смета по умолчанию из economy/config.json
 DEFAULT_VOTING_TEMPERATURE = 0.1
 BargainingOrder = Literal["round_robin", "dynamic"]
 BARGAINING_ORDERS: tuple[BargainingOrder, ...] = ("round_robin", "dynamic")
@@ -133,9 +134,10 @@ def _get_default_settings() -> dict:
                 "type": "str",
                 "allowed": ["100%", "70%"],
                 "owner": "Промышленный холдинг",
-                "cost": 0.0,
+                "cost": lever_cost_rub("plant_mode"),
+                "effect_hint": lever_effect_summary("plant_mode"),
                 "default": "100%",
-                "description": "Режим мощности комбината: 100% (сохранение занятости и выручки), 70% (временное ограничение для снижения сбросов)",
+                "description": "Режим мощности комбината: 100% (сохранение занятости и выручки), 70% (временное ограничение для снижения сбросов, −60 млн руб. к бюджету холдинга)",
             },
             {
                 "id": "timeline",
@@ -144,10 +146,11 @@ def _get_default_settings() -> dict:
                 "type": "int",
                 "owner": "Промышленный холдинг",
                 "cost": 0.0,
+                "effect_hint": lever_effect_summary("timeline"),
                 "default": 36,
                 "min_value": 24,
                 "max_value": 48,
-                "description": "Срок ввода пусковых комплексов очистных сооружений (24, 36 или 48 месяцев)",
+                "description": "Срок ввода пусковых комплексов очистных сооружений: 24 мес. (−50 млн руб.), 36 мес. (0 руб.) или 48 мес. (+40 млн руб. к бюджету холдинга)",
             },
             {
                 "id": "tariffs_freeze",
@@ -155,9 +158,10 @@ def _get_default_settings() -> dict:
                 "aliases": ["тарифы", "заморозка", "заморозка_тарифов", "tariffs", "tariffs_freeze"],
                 "type": "bool",
                 "owner": "Администрация города N",
-                "cost": 0.0,
+                "cost": lever_cost_rub("tariffs_freeze"),
+                "effect_hint": lever_effect_summary("tariffs_freeze"),
                 "default": False,
-                "description": "Мораторий на повышение тарифов на водоснабжение и водоотведение для населения города",
+                "description": "Мораторий на повышение тарифов на водоснабжение и водоотведение (субсидирование из бюджета города −40 млн руб.)",
             },
             {
                 "id": "tax_relief",
@@ -165,9 +169,10 @@ def _get_default_settings() -> dict:
                 "aliases": ["льготы", "налоги", "налоговые_льготы", "tax", "tax_relief"],
                 "type": "bool",
                 "owner": "Региональная власть",
-                "cost": 0.0,
+                "cost": lever_cost_rub("tax_relief"),
+                "effect_hint": lever_effect_summary("tax_relief"),
                 "default": False,
-                "description": "Региональные налоговые преференции и льгота по налогу на имущество для холдинга на период инвестпроекта",
+                "description": "Региональные налоговые льготы холдингу (Регион −40 млн руб., Промкомплекс +80 млн руб. к доступному бюджету)",
             },
             {
                 "id": "open_sensors",
@@ -175,9 +180,10 @@ def _get_default_settings() -> dict:
                 "aliases": ["датчики", "мониторинг", "экомониторинг", "сенсоры", "open_sensors", "sensors"],
                 "type": "bool",
                 "owner": "Экологическая организация (НКО)",
-                "cost": 0.0,
+                "cost": lever_cost_rub("open_sensors"),
+                "effect_hint": lever_effect_summary("open_sensors"),
                 "default": False,
-                "description": "Установка автоматических станций онлайн-контроля сбросов в реку с открытой публикацией данных 24/7",
+                "description": "Установка автоматических станций онлайн-контроля сбросов с открытой публикацией 24/7 (затраты Эко-НКО −30 млн руб.)",
             },
             {
                 "id": "protest_moratorium",
@@ -195,9 +201,10 @@ def _get_default_settings() -> dict:
                 "aliases": ["вода", "водоснабжение", "питьевая_вода", "water", "water_supply"],
                 "type": "bool",
                 "owner": "Администрация города N",
-                "cost": 20_000_000.0,
+                "cost": lever_cost_rub("water_supply"),
+                "effect_hint": lever_effect_summary("water_supply"),
                 "default": False,
-                "description": "Внебюджетная доставка чистой питьевой воды жителям моногорода до ввода сооружений",
+                "description": "Внебюджетная доставка чистой питьевой воды жителям моногорода до ввода сооружений (затраты города −50 млн руб.)",
             },
         ],
     }
@@ -1170,6 +1177,7 @@ class NegotiationEngine:
             "levers": {lev["id"]: lev.get("default") for lev in levers_config},
             "demands": [],
         }
+        sync_player_budgets(state, total_cost)
         for role in getattr(self, "initial_roles", []):
             name = names_by_id[role["role_id"]]
             if "contribution_cap_rub" in role:

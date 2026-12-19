@@ -307,10 +307,15 @@ class GameSession:
         )
         engine.settings = settings
         engine.settings["levers"] = questionnaire_levers()
+        budget_by_id = {profile["id"]: int(profile["budget"]) for profile in engine.players}
         roles = [
             {
                 **role,
-                "contribution_cap_rub": role["answers"].get("max_money", 0) * MILLION,
+                "contribution_cap_rub": (
+                    role["answers"]["max_money"] * MILLION
+                    if "max_money" in role["answers"]
+                    else budget_by_id.get(role["role_id"], 0)
+                ),
             }
             for role in roles
         ]
