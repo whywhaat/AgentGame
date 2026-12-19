@@ -12,6 +12,7 @@ from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, ValidationError
 
+from .ovos import render_procedural_ovos
 from .report import (
     format_money,
     render_dialogue,
@@ -205,6 +206,40 @@ def _get_default_settings() -> dict:
                 "effect_hint": lever_effect_summary("water_supply"),
                 "default": False,
                 "description": "Внебюджетная доставка чистой питьевой воды жителям моногорода до ввода сооружений (затраты города −50 млн руб.)",
+            },
+            {
+                "id": "technology",
+                "title": "Технология очистки",
+                "aliases": ["технология", "ндт", "очистка", "technology", "ndt"],
+                "type": "str",
+                "allowed": ["basic", "ndt"],
+                "owner": "Промышленный холдинг",
+                "cost": lever_cost_rub("technology"),
+                "effect_hint": lever_effect_summary("technology"),
+                "default": "basic",
+                "description": "Выбор технологии: basic (базовый ремонт в рамках сметы, остаётся фоновый риск) или ndt (наилучшие доступные технологии: Промкомплекс −60 млн руб., снимает остаточный вред и риск повторной аварии)",
+            },
+            {
+                "id": "public_oversight",
+                "title": "Общественный экоконтроль (приёмка ОВОС)",
+                "aliases": ["общественный_контроль", "приемка", "овос", "public_oversight", "oversight"],
+                "type": "bool",
+                "owner": "Администрация города N",
+                "cost": lever_cost_rub("public_oversight"),
+                "effect_hint": lever_effect_summary("public_oversight"),
+                "default": False,
+                "description": "Право Эко-НКО и жителей участвовать в приёмке этапов работ и получать сырые протоколы лабораторных замеров (расходы Промкомплекса −20 млн руб. на допуск комиссии и экспертизы)",
+            },
+            {
+                "id": "pdk_plan",
+                "title": "План поэтапного снижения выбросов (ПДК)",
+                "aliases": ["пдк", "план_пдк", "выбросы", "pdk_plan", "pdk"],
+                "type": "bool",
+                "owner": "Экологическая организация (НКО)",
+                "cost": lever_cost_rub("pdk_plan"),
+                "effect_hint": lever_effect_summary("pdk_plan"),
+                "default": False,
+                "description": "Контрольные точки снижения выбросов на 6 и 12 мес. (Промкомплекс −30 млн руб. на временные фильтры, Регион −10 млн руб. на инспекцию; срыв точек отменяет мораторий и налоговые льготы)",
             },
         ],
     }
@@ -490,7 +525,7 @@ class NegotiationEngine:
                             + "\nДля обращения ко всем используй addressed_to=everyone. Не угадывай ID. "
                             "Не меняй смысл своей позиции ради валидации. Денежные требования запиши "
                             "в pledge_demands, требования условий — в condition_demands. "
-                            "value_json — значение строкой: true, false, 36, 70%, holding. "
+                            "value_json — значение строкой: true, false, 36, 70%, basic, ndt, holding. "
                             "Только точные значения из ограничений условия. "
                             "Собственные условия запиши в own_conditions, требования — точному владельцу из карты ниже. "
                             "counter_to для нового требования — пустая строка. "
@@ -507,6 +542,14 @@ class NegotiationEngine:
                             repair_note += (
                                 "В этом же ходе укажи own_contribution.action=set и amount_millions не выше "
                                 "доступного потолка с учётом стоимости включаемых условий.\n"
+                            )
+                        elif "превышает доступный бюджет" in str(exc):
+                            repair_note += (
+                                "Уменьши требуемый взнос в pledge_demands, чтобы он не превышал доступный бюджет адресата.\n"
+                            )
+                        elif "недостаточно бюджета" in str(exc):
+                            repair_note += (
+                                "У роли недостаточно бюджета для этого условия: не включай его сейчас или сначала высвободи бюджет.\n"
                             )
                         elif "accept требует явно указать" in str(exc):
                             repair_note += (
@@ -1031,6 +1074,7 @@ class NegotiationEngine:
                     speaker, current["profile"], state, levers_config, total_cost
                 )
             )
+            user_sections.append(render_procedural_ovos(state, total_cost))
             if forecast_context:
                 user_sections.append("Прогноз по протоколу:\n" + forecast_context)
         else:
@@ -1049,6 +1093,7 @@ class NegotiationEngine:
                 user_sections.append(
                     render_draft_treaty(state, levers_config, total_cost)
                 )
+                user_sections.append(render_procedural_ovos(state, total_cost))
             else:
                 user_sections.append(render_state(state, levers_config, total_cost))
             incoming = []
@@ -1056,6 +1101,8 @@ class NegotiationEngine:
                 "shared": "обоюдная вина",
                 "holding": "вина холдинга",
                 "city": "вина города",
+                "basic": "базовый ремонт (basic)",
+                "ndt": "технология НДТ (ndt)",
             }
             for demand in state.get("demands", []):
                 if (

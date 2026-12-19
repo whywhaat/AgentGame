@@ -1431,6 +1431,21 @@ input[type="checkbox"] {
   padding: 3px 0;
 }
 
+.protocol-ovos {
+  margin-top: 16px;
+}
+
+.protocol-warnings {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: var(--text-body);
+  line-height: 20px;
+}
+
+.protocol-warnings li + li {
+  margin-top: 4px;
+}
+
 .indicators dd,
 .vote-list dd {
   text-align: right;

@@ -19,6 +19,9 @@ LEVER_OWNERS = {
     "open_sensors": "environmental_ngo",
     "protest_moratorium": "city_residents",
     "water_supply": "city_administration",
+    "technology": "industrial_holding",
+    "public_oversight": "city_administration",
+    "pdk_plan": "environmental_ngo",
 }
 
 ROLE_SHORT_LABELS = {

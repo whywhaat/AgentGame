@@ -8,6 +8,7 @@ from consequences_model import forecast
 from consequences_model.catalog import HORIZON_MONTHS, SUBSYSTEM_LABELS, TIMELINE_MONTHS
 from economy import spent_on_role_levers_rub
 from negotiation_game.engine import _get_default_settings
+from negotiation_game.ovos import assess_procedural_ovos
 from negotiation_game.rules import is_owner
 
 from .questionnaires import MILLION, QUESTIONNAIRES, build_strategy, questionnaire_answers
@@ -160,6 +161,8 @@ class ProtocolItem(BaseModel):
 class GameProtocol(BaseModel):
     version: int
     items: list[ProtocolItem]
+    ovos_status: dict | None = Field(default=None, exclude_if=lambda value: value is None)
+    warnings: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 class Indicator(BaseModel):
@@ -297,9 +300,15 @@ def validate_setup_settings(settings: SetupSettings) -> tuple[dict, list]:
         role_id = role["player_id"]
         values = answers[role_id]
         levers = ROLE_LEVERS[role_id]
-        # Conditional offers remain open until the owner confirms them during negotiation.
-        conditions = {lever["id"]: (values[lever["id"]] if lever["id"] not in CONDITIONAL_COMMITMENTS
-                                    else lever["default"]) for lever in levers}
+        # Conditional offers and autonomous OVOS levers not present in questionnaires start at their defaults.
+        conditions = {
+            lever["id"]: (
+                values[lever["id"]]
+                if lever["id"] in values and lever["id"] not in CONDITIONAL_COMMITMENTS
+                else lever["default"]
+            )
+            for lever in levers
+        }
         roles.append({"role_id": role_id, "answers": values,
                       "conditions": conditions, "pledged_rub": values.get("start_money", 0) * MILLION,
                       "strategy": build_strategy(role_id, values, levers, role["budget_millions"]),
@@ -318,7 +327,20 @@ def make_protocol(state: dict, levers: list[dict]) -> dict:
         owners = [role_id for role_id, name in state["player_ids"].items() if is_owner(lever["owner"], name)]
         items.append({"item_id": lever["id"], "title": lever["title"], "description": lever["description"],
                       "value": value, "responsible_role_ids": owners, "funding": []})
-    return {"version": 1, "items": items}
+    total_cost = float(state.get("total_cost") or 0.0)
+    ovos = assess_procedural_ovos(state, total_cost)
+    return {
+        "version": 1,
+        "items": items,
+        "ovos_status": {
+            "ovos_risk": ovos["ovos_risk"],
+            "ovos_risk_label": ovos["ovos_risk_label"],
+            "health_risk": ovos["health_risk"],
+            "health_risk_label": ovos["health_risk_label"],
+            "criteria": ovos["criteria"],
+        },
+        "warnings": ovos["warnings"],
+    }
 
 
 def votes(raw: dict) -> dict:

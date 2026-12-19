@@ -25,6 +25,9 @@
 | `tax_relief = true` | `regional_government` | `Промкомплекс: +80 млн ₽`, `Регион: −40 млн ₽` |
 | `plant_mode = "70%"` | `industrial_holding` | `Промкомплекс: −60 млн ₽` |
 | `timeline` (`24..48 мес.`) | `industrial_holding` | `24 мес.` → `−50 млн ₽`; `36 мес.` → `0`; `48 мес.` → `+40 млн ₽` *(линейно)* |
+| `technology` (`basic` / `ndt`) | `industrial_holding` | `ndt` → `Промкомплекс: −60 млн ₽` |
+| `public_oversight = true` | `city_administration` | `Промкомплекс: −20 млн ₽` |
+| `pdk_plan = true` | `environmental_ngo` | `Промкомплекс: −30 млн ₽`, `Регион: −10 млн ₽` |
 | `guilt`, `protest_moratorium` | `REG` / `RES` | `0 ₽` |
 
 ### Инварианты безопасности динамического бюджета

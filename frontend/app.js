@@ -30,6 +30,10 @@
     ['holding', 'Холдинг'],
     ['city', 'Город'],
   ]);
+  const technologyLabels = new Map([
+    ['basic', 'Базовый ремонт'],
+    ['ndt', 'НДТ'],
+  ]);
   const outcomeIdByTitle = new Map([
     ['Открытая река', 'open_river'],
     ['Чистая вода, закрытые данные', 'closed_data'],
@@ -125,6 +129,7 @@
 
   function conditionValue(id, value) {
     if (id === 'guilt' && guiltLabels.has(value)) return guiltLabels.get(value);
+    if (id === 'technology' && technologyLabels.has(value)) return technologyLabels.get(value);
     return typeof value === 'boolean' ? (value ? 'Да' : 'Нет') : readableValue(value);
   }
 
@@ -1216,6 +1221,27 @@
         items.append(group);
       }
       container.append(items);
+      if (protocol.ovos_status || protocol.warnings?.length) {
+        const ovosBlock = element('div', null, 'protocol-ovos');
+        ovosBlock.append(element('h3', 'Проверка ОВОС и санитарный статус'));
+        if (protocol.ovos_status) {
+          const summary = element('dl', null, 'protocol-list');
+          const ovosRow = element('div');
+          ovosRow.append(element('dt', 'Риск оспаривания ОВОС'), element('dd', protocol.ovos_status.ovos_risk_label));
+          const healthRow = element('div');
+          healthRow.append(element('dt', 'Санитарный риск'), element('dd', protocol.ovos_status.health_risk_label));
+          summary.append(ovosRow, healthRow);
+          ovosBlock.append(summary);
+        }
+        if (protocol.warnings?.length) {
+          const warnList = element('ul', null, 'protocol-warnings');
+          for (const text of protocol.warnings) {
+            warnList.append(element('li', text));
+          }
+          ovosBlock.append(warnList);
+        }
+        container.append(ovosBlock);
+      }
       if (forecast) this.renderIndicators(container, forecast, 'Прогноз при принятии', 'h3');
     }
 
