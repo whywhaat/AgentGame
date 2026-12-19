@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, Strict
 from consequences_model import forecast
 from consequences_model.catalog import HORIZON_MONTHS, SUBSYSTEM_LABELS, TIMELINE_MONTHS
 from economy import spent_on_role_levers_rub
-from negotiation_game.engine import _get_default_settings
+from negotiation_game.defaults import get_default_levers
 from negotiation_game.ovos import assess_procedural_ovos
 from negotiation_game.rules import is_owner
 
@@ -26,7 +26,7 @@ Vote = Literal["for", "against", "abstain"]
 SPEECH_PHASES = {"positions", "negotiation", "amendments"}
 MAX_DIALOGUE_MESSAGES = max_dialogue_messages(game_settings()["max_rounds"])
 CONDITIONAL_COMMITMENTS = {"tax_relief", "protest_moratorium"}
-LEVERS = _get_default_settings()["levers"]
+LEVERS = get_default_levers()
 ROLE_LEVERS = {role["player_id"]: [lever for lever in LEVERS if is_owner(lever["owner"], role["player_name"])]
                for role in ROLES}
 
