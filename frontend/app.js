@@ -446,6 +446,11 @@
       $('protocol-panel').replaceChildren();
       $('live-votes').replaceChildren();
       $('final-votes').replaceChildren();
+      $('final-metrics').replaceChildren();
+      $('final-metrics').hidden = true;
+      $('final-ovos-body').replaceChildren();
+      $('final-ovos-details').open = false;
+      $('final-ovos-details').hidden = true;
       $('final-cases').replaceChildren();
       $('final-cases').hidden = true;
       $('final-protocol-body').replaceChildren();
@@ -1230,12 +1235,44 @@
           const healthRow = element('div');
           healthRow.append(element('dt', 'Санитарный риск'), element('dd', protocol.ovos_status.health_risk_label));
           summary.append(ovosRow, healthRow);
+          if (protocol.ovos_status.repeat_accident_risk_pct != null) {
+            const accRow = element('div');
+            accRow.append(
+              element('dt', 'Риск повторной аварии (10 лет)'),
+              element('dd', `${protocol.ovos_status.repeat_accident_risk_pct}% (${protocol.ovos_status.repeat_accident_label})`),
+            );
+            summary.append(accRow);
+          }
           ovosBlock.append(summary);
+          if (protocol.ovos_status.criteria?.length) {
+            ovosBlock.append(element('h4', 'Критерии ОВОС', 'ovos-subtitle'));
+            const criteriaList = element('dl', null, 'protocol-list');
+            for (const item of protocol.ovos_status.criteria) {
+              const row = element('div');
+              row.append(
+                element('dt', item.label),
+                element('dd', item.passed ? 'OK' : `РИСК — ${item.detail}`, item.passed ? '' : 'metric-alert'),
+              );
+              criteriaList.append(row);
+            }
+            ovosBlock.append(criteriaList);
+          }
         }
         if (protocol.warnings?.length) {
-          const warnList = element('ul', null, 'protocol-warnings');
+          ovosBlock.append(element('h4', 'Замечания процедуры', 'ovos-subtitle'));
+          const warnList = element('dl', null, 'protocol-list ovos-warnings-list');
           for (const text of protocol.warnings) {
-            warnList.append(element('li', text));
+            const row = element('div');
+            const colon = text.indexOf(':');
+            if (colon > 0 && colon < 56) {
+              row.append(
+                element('dt', text.slice(0, colon).trim()),
+                element('dd', text.slice(colon + 1).trim()),
+              );
+            } else {
+              row.append(element('dt', 'Риск'), element('dd', text));
+            }
+            warnList.append(row);
           }
           ovosBlock.append(warnList);
         }
@@ -1259,6 +1296,160 @@
         list.append(row);
       }
       container.append(list);
+    }
+
+    renderFinalMetrics(container, result) {
+      const { metrics, kpis, ovos_review: ovos } = result;
+      container.replaceChildren();
+      container.hidden = !metrics && !kpis;
+      if (!metrics && !kpis) return;
+
+      const formatSignedMln = (value) => {
+        const num = Number(value || 0);
+        const sign = num > 0 ? '+' : num < 0 ? '−' : '';
+        return `${sign}${formatNumber.format(Math.abs(num))} млн ₽`;
+      };
+      const formatSignedInt = (value) => {
+        const num = Number(value || 0);
+        const sign = num > 0 ? '+' : num < 0 ? '−' : '';
+        return `${sign}${formatNumber.format(Math.abs(num))}`;
+      };
+
+      if (metrics) {
+        container.append(element('h2', 'Итоги за 10 лет'));
+        const list = element('dl', null, 'protocol-list');
+        const addRow = (label, value, cls = '') => {
+          const row = element('div');
+          row.append(element('dt', label), element('dd', value, cls));
+          list.append(row);
+        };
+        const h = metrics.health;
+        const m = metrics.migration;
+        const e = metrics.esg;
+        const p = metrics.political;
+        const acc = ovos?.repeat_accident;
+        addRow('Потеряли здоровье', `${formatNumber.format(h.lost_health)} чел.`);
+        addRow('Тяжёлые / летальные исходы', `${formatNumber.format(h.deaths)} чел. (${h.death_rate_pct}%)`);
+        addRow('Медико-экономический ущерб', `${formatNumber.format(h.health_damage_mln)} млн ₽`);
+        addRow('Чистая миграция', `${formatSignedInt(m.net_migration)} чел.`);
+        addRow('Капитализация города', `${m.city_capital_pct > 0 ? '+' : ''}${String(m.city_capital_pct).replace('.', ',')}% (${formatSignedMln(m.city_capital_delta_mln)})`);
+        addRow('ESG-капитализация холдинга', formatSignedMln(e.esg_delta_mln));
+        addRow('Статус мэра', p.mayor_status);
+        addRow('Статус губернатора', p.governor_status);
+        if (acc && acc.risk_pct != null) {
+          const verdict = acc.rolled
+            ? (acc.occurred ? 'произошла' : 'не произошла')
+            : 'не разыграна';
+          addRow(
+            'Повторная авария',
+            `${acc.risk_pct}% (${acc.label}) — ${verdict}`,
+            acc.occurred ? 'metric-alert' : '',
+          );
+        }
+        container.append(list);
+      }
+
+      if (kpis) {
+        container.append(element('h3', 'Личные KPI сторон'));
+        const table = element('table', null, 'metrics-table');
+        const head = element('thead');
+        const hr = element('tr');
+        hr.append(element('th', 'Роль'), element('th', 'KPI (10 лет)'), element('th', 'Здоровье / Умерли'));
+        head.append(hr);
+        table.append(head);
+        const body = element('tbody');
+        const roleOrder = ['industrial_holding', 'city_administration', 'regional_government', 'city_residents', 'environmental_ngo'];
+        for (const roleId of roleOrder) {
+          const kpi = kpis[roleId];
+          if (!kpi) continue;
+          const tr = element('tr');
+          const kpiCls = Number(kpi.total_mln) < 0 ? 'metric-alert' : '';
+          tr.append(
+            element('td', this.roleName(roleId)),
+            element('td', formatSignedMln(kpi.total_mln), `num ${kpiCls}`.trim()),
+            element('td', `${formatNumber.format(kpi.lost_health)} / ${formatNumber.format(kpi.deaths)}`, 'num'),
+          );
+          body.append(tr);
+        }
+        table.append(body);
+        container.append(table);
+      }
+    }
+
+    renderFinalOvosDetails(details, body, result) {
+      const { public_discussion_protocol: rows, ovos_review: ovos, kpis } = result;
+      body.replaceChildren();
+      const hasContent = Boolean(rows?.length || ovos || kpis);
+      details.hidden = !hasContent;
+      if (!hasContent) return;
+
+      const formatSignedMln = (value) => {
+        const num = Number(value || 0);
+        const sign = num > 0 ? '+' : num < 0 ? '−' : '';
+        return `${sign}${formatNumber.format(Math.abs(num))} млн ₽`;
+      };
+
+      if (rows?.length) {
+        body.append(element('h3', 'Протокол общественных обсуждений (ОВОС)'));
+        const table = element('table', null, 'metrics-table');
+        const head = element('thead');
+        const hr = element('tr');
+        hr.append(element('th', 'Критерий'), element('th', 'Статус'), element('th', 'Комментарий'));
+        head.append(hr);
+        table.append(head);
+        const tbody = element('tbody');
+        for (const row of rows) {
+          const tr = element('tr');
+          tr.append(element('td', row.criterion), element('td', row.status), element('td', row.note));
+          tbody.append(tr);
+        }
+        table.append(tbody);
+        body.append(table);
+      }
+
+      if (ovos) {
+        const notes = [];
+        for (const t of ovos.challenge?.triggers || []) {
+          notes.push(`Оспаривание ОВОС: ${t.label} (+${t.delay_months} мес., штраф HLD −${t.fine_mln} млн ₽).`);
+        }
+        if (ovos.pdk_breach?.breached) {
+          notes.push(`Срыв ПДК: ${(ovos.pdk_breach.reasons || []).join('; ')} (штраф HLD −${ovos.pdk_breach.fine_mln} млн ₽).`);
+        }
+        const acc = ovos.repeat_accident;
+        if (acc?.rolled) {
+          notes.push(
+            `Проверка повторной аварии (seed ${acc.seed}): риск ${acc.risk_pct}% — ${acc.occurred ? 'произошла (+20% к потерям здоровья, штраф HLD −100 млн ₽)' : 'не произошла'}.`,
+          );
+        }
+        if (notes.length) {
+          body.append(element('h3', 'Сработавшие события и проверки'));
+          const ul = element('ul', null, 'protocol-warnings');
+          for (const text of notes) ul.append(element('li', text));
+          body.append(ul);
+        }
+      }
+
+      if (kpis) {
+        body.append(element('h3', 'Слагаемые KPI по ролям'));
+        const roleOrder = ['industrial_holding', 'city_administration', 'regional_government', 'city_residents', 'environmental_ngo'];
+        for (const roleId of roleOrder) {
+          const kpi = kpis[roleId];
+          if (!kpi?.breakdown?.length) continue;
+          const wrap = element('div', null, 'kpi-breakdown');
+          wrap.append(element('h4', `${this.roleName(roleId)}: ${formatSignedMln(kpi.total_mln)}`));
+          const dl = element('dl', null, 'protocol-list');
+          for (const item of kpi.breakdown) {
+            const row = element('div');
+            row.append(
+              element('dt', item.label),
+              element('dd', formatSignedMln(item.value_mln), Number(item.value_mln) < 0 ? 'metric-alert' : ''),
+            );
+            dl.append(row);
+          }
+          wrap.append(dl);
+          body.append(wrap);
+        }
+      }
     }
 
     renderVotes(container) {
@@ -1329,12 +1520,18 @@
         const paragraphs = (result.herald_text || '').trim().split(/\n\s*\n/).filter(Boolean);
         $('final-text-content').replaceChildren(...paragraphs.map((paragraph) => element('p', paragraph)));
         this.renderRealCases($('final-cases'), result);
+        this.renderFinalMetrics($('final-metrics'), result);
+        this.renderFinalOvosDetails($('final-ovos-details'), $('final-ovos-body'), result);
       } else {
         $('final-photo').hidden = true;
         $('consequence-photo').removeAttribute('src');
         $('final-text-content').replaceChildren();
         $('final-cases').replaceChildren();
         $('final-cases').hidden = true;
+        $('final-metrics').replaceChildren();
+        $('final-metrics').hidden = true;
+        $('final-ovos-body').replaceChildren();
+        $('final-ovos-details').hidden = true;
       }
       const hasMessages = this.messages.size > 0;
       $('journal-archive').hidden = !hasMessages;

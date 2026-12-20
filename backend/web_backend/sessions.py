@@ -7,6 +7,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from consequences_model.catalog import MODEL_VERSION
+from consequences_model.metrics import derive_seed
 from fastapi import HTTPException
 from negotiation_game.engine import NegotiationEngine
 
@@ -251,6 +252,7 @@ class GameSession:
             self.state["protocol"]["version"],
             basis="proposed_protocol",
             images=False,
+            roll_events=False,
         )
 
     def forecast_context(self):
@@ -280,8 +282,17 @@ class GameSession:
             if self.state["protocol_status"] == "accepted"
             else "no_agreement"
         )
+        seed = raw.get("seed")
+        if not isinstance(seed, int) or isinstance(seed, bool):
+            seed = derive_seed(game_id=self.state["game_id"])
+            raw["seed"] = seed
         return projection(
-            raw, self.state["protocol"]["version"], basis=basis, images=self.images
+            raw,
+            self.state["protocol"]["version"],
+            basis=basis,
+            images=self.images,
+            seed=seed,
+            roll_events=True,
         )
 
     async def calculate_result(self):
@@ -339,6 +350,7 @@ class GameSession:
             {key: role[key] for key in ("id", "name", "budget")}
             for role in raw["players"]
         ]
+        self.record["result_input"]["seed"] = derive_seed(game_id=self.state["game_id"])
         self.state.update(
             protocol_status="accepted" if raw["consensus_reached"] else "rejected",
             vote_summary=votes(raw),

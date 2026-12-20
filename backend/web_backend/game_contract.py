@@ -187,6 +187,10 @@ class Projection(BaseModel):
     model_version: int | None = None
     financial_load: list[FinancialLoad] = Field(default_factory=list)
     report_markdown: str | None = None
+    ovos_review: dict | None = None
+    metrics: dict | None = None
+    kpis: dict[str, dict] | None = None
+    public_discussion_protocol: list[dict] | None = None
 
 
 class RoleVote(BaseModel):
@@ -327,6 +331,9 @@ def make_protocol(state: dict, levers: list[dict]) -> dict:
             "ovos_risk_label": ovos["ovos_risk_label"],
             "health_risk": ovos["health_risk"],
             "health_risk_label": ovos["health_risk_label"],
+            "repeat_accident_risk_pct": ovos["repeat_accident_risk_pct"],
+            "repeat_accident_label": ovos["repeat_accident_label"],
+            "pdk_breach_risk": ovos["pdk_breach_risk"],
             "criteria": ovos["criteria"],
         },
         "warnings": ovos["warnings"],
@@ -340,13 +347,35 @@ def votes(raw: dict) -> dict:
             "votes": rows}
 
 
-def projection(raw: dict, version: int, *, basis: str, images: bool) -> dict:
-    prediction = forecast(raw)
+def projection(
+    raw: dict,
+    version: int,
+    *,
+    basis: str,
+    images: bool,
+    seed: int | None = None,
+    roll_events: bool = True,
+) -> dict:
+    is_final = basis != "proposed_protocol"
+    prediction = forecast(raw, seed=seed, roll_events=(roll_events and is_final))
     outcome = prediction["outcome"]
-    return {"protocol_version": version, "basis": basis, "period_months": HORIZON_MONTHS,
-            "outcome_title": outcome["name"], "executed_rub": prediction["paid"],
-            "commissioning_month": prediction["commissioning_month"], "herald_text": prediction["herald_text"],
-            "model_version": prediction["model_version"], "financial_load": prediction["financial_load"],
-            "report_markdown": prediction["report"],
-            "image_url": (f"/api/v1/illustrations/{outcome['id']}.png"
-                          if images and illustration(outcome["id"]) else None)}
+    payload = {
+        "protocol_version": version,
+        "basis": basis,
+        "period_months": HORIZON_MONTHS,
+        "outcome_title": outcome["name"],
+        "executed_rub": prediction["paid"],
+        "commissioning_month": prediction["commissioning_month"],
+        "herald_text": prediction["herald_text"],
+        "model_version": prediction["model_version"],
+        "financial_load": prediction["financial_load"],
+        "report_markdown": prediction["report"] if is_final else None,
+        "image_url": (f"/api/v1/illustrations/{outcome['id']}.png"
+                      if images and illustration(outcome["id"]) else None),
+    }
+    if is_final:
+        payload["ovos_review"] = prediction.get("ovos_review")
+        payload["metrics"] = prediction.get("metrics")
+        payload["kpis"] = prediction.get("kpis")
+        payload["public_discussion_protocol"] = prediction.get("public_discussion_protocol")
+    return payload

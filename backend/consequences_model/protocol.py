@@ -6,7 +6,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .catalog import (CONDITION_DEFAULTS, CONDITIONS, GAME_VOTES, GUILT, GUILT_LABELS,
-                      PLANT_MODE, PLANT_MODES, PLANT_REDUCED, ROLE_LABELS, TIMELINE, YES_NO_CONDITIONS)
+                      PLANT_MODE, PLANT_MODES, PLANT_REDUCED, ROLE_LABELS, TECHNOLOGY, TECHNOLOGY_MODES,
+                      TECHNOLOGY_NDT, TIMELINE, YES_NO_CONDITIONS)
 from .config import execution_config, timeline_months
 
 
@@ -35,10 +36,11 @@ class Protocol:
 
     @property
     def included(self) -> list[str]:
-        """Условия, которые стали обязательствами владельцев: включённые «да/нет» и режим комбината 70%."""
+        """Условия, которые стали обязательствами владельцев: включённые «да/нет», режим 70% и технология НДТ."""
         return [condition for condition in CONDITIONS
                 if (condition in YES_NO_CONDITIONS and self.conditions[condition] is True)
-                or (condition == PLANT_MODE and self.conditions[condition] == PLANT_REDUCED)]
+                or (condition == PLANT_MODE and self.conditions[condition] == PLANT_REDUCED)
+                or (condition == TECHNOLOGY and self.conditions[condition] == TECHNOLOGY_NDT)]
 
     @property
     def promised_months(self) -> int:
@@ -68,6 +70,8 @@ def valid(condition: str, value: Any) -> bool:
         return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
     if condition == PLANT_MODE:
         return value in PLANT_MODES
+    if condition == TECHNOLOGY:
+        return value in TECHNOLOGY_MODES
     if condition == GUILT:
         return value in GUILT_LABELS
     return isinstance(value, bool)

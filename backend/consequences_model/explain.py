@@ -82,9 +82,41 @@ def money_rules(protocol: Protocol, facts: dict[str, Any]) -> list[dict[str, str
         else:
             text = "На время задержки ввода очистных подвоз воды не был обеспечен полностью."
         rules.append(rule("Временные меры", text, SOURCE_FORMALIZATION))
+    ovos = facts.get("ovos_challenge") or {}
+    for trigger in ovos.get("triggers") or ():
+        rules.append(rule(
+            "ОВОС",
+            f"Сработал триггер оспаривания ОВОС «{trigger['label']}»: +{trigger['delay_months']} мес. к сроку, "
+            f"штраф холдингу −{trigger['fine_mln']:g} млн ₽.",
+            SOURCE_FORMALIZATION,
+        ))
+    pdk = facts.get("pdk_breach") or {}
+    if pdk.get("breached"):
+        annulled = ", ".join(CONDITIONS[cid]["label"] for cid in pdk.get("annulled") or ())
+        suffix = f"; аннулированы: {annulled}" if annulled else ""
+        rules.append(rule(
+            "ПДК",
+            f"Срыв контрольных точек ПДК ({'; '.join(pdk['reasons'])}): штраф холдингу −{pdk['fine_mln']:g} млн ₽{suffix}.",
+            SOURCE_FORMALIZATION,
+        ))
     return rules
 
 
-def fired_rules(protocol: Protocol, facts: dict[str, Any], outcome: dict[str, str]) -> list[dict[str, str]]:
-    return (execution_rules(protocol, facts) + money_rules(protocol, facts)
-            + [rule("Исход", f"Исход «{outcome['name']}»: {outcome['rule']}.", SOURCE_OUTCOMES)])
+def fired_rules(
+    protocol: Protocol,
+    facts: dict[str, Any],
+    outcome: dict[str, str],
+    *,
+    repeat_accident: dict[str, Any] | None = None,
+) -> list[dict[str, str]]:
+    rules = execution_rules(protocol, facts) + money_rules(protocol, facts)
+    if repeat_accident and repeat_accident.get("rolled") and repeat_accident.get("occurred"):
+        rules.append(rule(
+            "Повторная авария",
+            f"При вероятности {repeat_accident['risk_pct']}% произошёл вторичный сброс: "
+            f"+20% к ущербу здоровью, штраф холдингу −{repeat_accident['fine_mln']:g} млн ₽ "
+            f"(seed {repeat_accident['seed']}).",
+            SOURCE_FORMALIZATION,
+        ))
+    rules.append(rule("Исход", f"Исход «{outcome['name']}»: {outcome['rule']}.", SOURCE_OUTCOMES))
+    return rules

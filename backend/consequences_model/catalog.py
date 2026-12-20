@@ -43,7 +43,7 @@ TECHNOLOGY = "technology"
 PUBLIC_OVERSIGHT = "public_oversight"
 PDK_PLAN = "pdk_plan"
 
-# Активные условия текущего игрового пайплайна (v5).
+# Активные условия текущего игрового пайплайна (v6, 11 рычагов).
 # Владельцы всегда берутся из economy.config.LEVER_OWNERS без дублирования.
 CONDITIONS = {
     TIMELINE: {"label": "Срок реконструкции", "owner": LEVER_OWNERS[TIMELINE]},
@@ -54,6 +54,9 @@ CONDITIONS = {
     SENSORS: {"label": "Открытые эко-датчики 24/7", "owner": LEVER_OWNERS[SENSORS]},
     MORATORIUM: {"label": "Мораторий на протесты и иски", "owner": LEVER_OWNERS[MORATORIUM]},
     WATER: {"label": "Гарантия питьевой воды", "owner": LEVER_OWNERS[WATER]},
+    TECHNOLOGY: {"label": "Технология очистки", "owner": LEVER_OWNERS[TECHNOLOGY]},
+    PUBLIC_OVERSIGHT: {"label": "Общественный экоконтроль (приёмка ОВОС)", "owner": LEVER_OWNERS[PUBLIC_OVERSIGHT]},
+    PDK_PLAN: {"label": "План поэтапного снижения выбросов (ПДК)", "owner": LEVER_OWNERS[PDK_PLAN]},
 }
 CONDITION_DEFAULTS = {
     TIMELINE: 36,
@@ -64,6 +67,9 @@ CONDITION_DEFAULTS = {
     SENSORS: False,
     MORATORIUM: False,
     WATER: False,
+    TECHNOLOGY: "basic",
+    PUBLIC_OVERSIGHT: False,
+    PDK_PLAN: False,
 }
 PLANT_MODES = ("100%", "70%")
 PLANT_REDUCED = "70%"
@@ -75,8 +81,8 @@ GUILT_ON_HOLDING = "holding"
 GUILT_ON_CITY = "city"
 GUILT_LABELS = {"shared": "обоюдная", GUILT_ON_HOLDING: "на холдинге", GUILT_ON_CITY: "на городе"}
 
-# Включённые «да/нет»-условия — обязательства владельца; режим комбината — только при 70%.
-YES_NO_CONDITIONS = (WATER, TARIFFS, TAX_RELIEF, SENSORS, MORATORIUM)
+# Включённые «да/нет»-условия — обязательства владельца; режим комбината — при 70%; технология — при НДТ.
+YES_NO_CONDITIONS = (WATER, TARIFFS, TAX_RELIEF, SENSORS, MORATORIUM, PUBLIC_OVERSIGHT, PDK_PLAN)
 STANDALONE_CONDITIONS = (WATER, PLANT_MODE, SENSORS)
 RECONSTRUCTION_LABEL = "Реконструкция очистных"
 RECONSTRUCTION_OWNER = LEVER_OWNERS[TIMELINE]

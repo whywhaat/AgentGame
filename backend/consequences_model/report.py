@@ -8,7 +8,7 @@ from economy.config import MILLION as MLN
 
 from .catalog import (CONDITIONS, FULL, GUILT, GUILT_LABELS, PARTIAL, PLANT_MODE,
                       RECONSTRUCTION_LABEL, RECONSTRUCTION_OWNER, ROLE_LABELS, SENSORS,
-                      TARIFFS, TIMELINE, VOTE_LABELS, WATER)
+                      TARIFFS, TECHNOLOGY, TECHNOLOGY_LABELS, TIMELINE, VOTE_LABELS, WATER)
 from .config import water_max_months
 from .protocol import meets_funding_threshold
 
@@ -43,6 +43,8 @@ def events(result: dict[str, Any]) -> str:
 def condition_value(condition: str, value: Any) -> str:
     if condition == GUILT:
         return GUILT_LABELS[value]
+    if condition == TECHNOLOGY:
+        return TECHNOLOGY_LABELS.get(str(value), str(value))
     if isinstance(value, bool):
         return "включено" if value else "не включено"
     return str(value)
@@ -118,6 +120,43 @@ def render_report(result: dict[str, Any]) -> str:
               f"- **Распределение затрат:** {cost_split(result)}.",
               f"- **Сроки:** {terms(result)}.",
               f"- **Доступность временных мер:** {temporary_measures(result)}."]
+
+    if result.get("metrics") and result.get("kpis"):
+        health = result["metrics"]["health"]
+        migration = result["metrics"]["migration"]
+        esg = result["metrics"]["esg"]
+        political = result["metrics"]["political"]
+        acc = (result.get("ovos_review") or {}).get("repeat_accident") or {}
+        lines += ["", "## Итоговые показатели за 10 лет", "",
+                  f"- **Потеряли здоровье:** {health['lost_health']:,} чел. "
+                  f"(тяжёлые/летальные исходы: {health['deaths']:,} чел., {health['death_rate_pct']:g}%; "
+                  f"ущерб: {mln(health['health_damage_rub'])}).".replace(",", " "),
+                  f"- **Чистая миграция:** {migration['net_migration']:+,} чел.; "
+                  f"капитализация города: {migration['city_capital_pct']:+.1f}% "
+                  f"({mln(migration['city_capital_delta_rub'])}).".replace(",", " "),
+                  f"- **ESG-капитализация холдинга:** {esg['esg_delta_mln']:+.0f} млн ₽.",
+                  f"- **Политический статус:** мэр — «{political['mayor_status']}», губернатор — «{political['governor_status']}»."]
+        if acc.get("risk_pct") is not None:
+            if acc.get("rolled"):
+                verdict = "произошла" if acc.get("occurred") else "не произошла"
+                lines.append(f"- **Повторная авария:** риск {acc['risk_pct']}% ({acc['label']}), "
+                             f"seed `{acc['seed']}` — **{verdict}**.")
+            else:
+                lines.append(f"- **Повторная авария:** риск {acc['risk_pct']}% ({acc['label']}).")
+
+        lines += ["", "## Личные KPI сторон (10 лет)", "",
+                  "| Роль | Итоговый KPI | Потеряли здоровье | Умерли |",
+                  "| --- | --- | --- | --- |"]
+        for role, label in ROLE_LABELS.items():
+            kpi = result["kpis"][role]
+            lines.append(f"| {label} | {mln(kpi['total_rub'])} | "
+                         f"{kpi['lost_health']:,} | {kpi['deaths']:,} |".replace(",", " "))
+
+    if result.get("public_discussion_protocol"):
+        lines += ["", "## Протокол общественных обсуждений (ОВОС)", "",
+                  "| Критерий | Статус | Комментарий |", "| --- | --- | --- |"]
+        for row in result["public_discussion_protocol"]:
+            lines.append(f"| {row['criterion']} | {row['status']} | {row['note']} |")
 
     lines += ["", "## Почему так", ""]
     lines += [f"{number}. {rule['text']} _({rule['source']})_"
@@ -215,6 +254,33 @@ def render_herald_text(result: dict[str, Any]) -> str:
     elif outcome_id == "closed_data":
         sentences.append("У жителей по-прежнему нет полных открытых данных о состоянии реки.")
 
+    ovos = result.get("ovos_review") or {}
+    ovos_challenge = ovos.get("challenge") or {}
+    pdk_breach = ovos.get("pdk_breach") or {}
+    repeat_accident = ovos.get("repeat_accident") or {}
+    if ovos_challenge.get("triggers") and month is not None:
+        sentences.append(
+            f"Надзорные претензии и оспаривание ОВОС задержали ввод очистных ещё на {ovos_challenge['delay_months']} мес."
+        )
+    if pdk_breach.get("breached"):
+        annulled_ids = pdk_breach.get("annulled") or []
+        if annulled_ids:
+            annulled_names = ", ".join(CONDITIONS[cid]["label"].lower() for cid in annulled_ids)
+            sentences.append(
+                f"Контрольные точки снижения выбросов ПДК были сорваны, поэтому утратили силу: {annulled_names}."
+            )
+        else:
+            sentences.append(
+                "Контрольные точки снижения выбросов ПДК были сорваны, что обернулось дополнительным штрафом для предприятия."
+            )
+    if repeat_accident.get("occurred"):
+        sentences.append(
+            "Спустя несколько лет после запуска произошла повторная авария со вторичным сбросом: "
+            "она усилила ущерб здоровью горожан и обернулась внеплановым штрафом для предприятия."
+        )
+    if conditions.get(PLANT_MODE) == FULL and (month is None or month > 24):
+        sentences.append("Затяжной режим работы комбината на 70% мощности заметно ударил по деловой активности и доходам города.")
+
     epilogues = {
         "closed_data": (
             "Хотя вода стала заметно чище и очистные справляются с нагрузкой, закрытость замеров порождает слухи: "
@@ -252,6 +318,29 @@ def render_herald_prompt(result: dict[str, Any]) -> str:
              f"Распределение затрат: {cost_split(result)}.",
              f"События: {events(result)}.",
              f"Временные меры: {temporary_measures(result)}."]
+    ovos = result.get("ovos_review") or {}
+    if (ovos.get("challenge") or {}).get("triggers"):
+        facts.append(f"Оспаривание ОВОС: задержка +{ovos['challenge']['delay_months']} мес., штраф холдингу −{ovos['challenge']['fine_mln']:g} млн ₽.")
+    if (ovos.get("pdk_breach") or {}).get("breached"):
+        annulled_ids = ovos["pdk_breach"].get("annulled") or []
+        if annulled_ids:
+            names = ", ".join(CONDITIONS[cid]["label"].lower() for cid in annulled_ids)
+            facts.append(f"План ПДК: контрольные точки сорваны; аннулированы: {names}.")
+        else:
+            facts.append("План ПДК: контрольные точки сорваны, назначен штраф холдингу.")
+    acc = ovos.get("repeat_accident") or {}
+    if acc.get("rolled") and acc.get("occurred"):
+        facts.append(f"Повторная авария: произошла (риск был {acc['risk_pct']}%).")
+    metrics = result.get("metrics") or {}
+    if metrics.get("health"):
+        h = metrics["health"]
+        facts.append(f"Здоровье за 10 лет: потеряли здоровье {h['lost_health']} чел., умерли {h['deaths']} чел.")
+    if metrics.get("migration"):
+        m = metrics["migration"]
+        facts.append(f"Миграция за 10 лет: {m['net_migration']:+} чел., капитализация города {m['city_capital_pct']:+.1f}%.")
+    if metrics.get("political"):
+        p = metrics["political"]
+        facts.append(f"Статус властей: мэр — {p['mayor_status']}; губернатор — {p['governor_status']}.")
     return "\n".join([
         "Напиши короткую заметку для газеты «Вестник города N, 2036» о том, каким стал город N через 10 лет "
         "после общественных слушаний по реконструкции очистных сооружений.",

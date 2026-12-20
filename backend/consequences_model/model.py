@@ -6,9 +6,12 @@ from dataclasses import asdict
 from typing import Any
 
 from .catalog import (CONDITIONS, FULL, GUILT, NGO, NONE, OUTCOMES, PARTIAL, RECONSTRUCTION_OWNER, RESIDENTS,
-                      ROLE_LABELS, SENSORS, STANDALONE_CONDITIONS, WATER)
+                      ROLE_LABELS, SENSORS, STANDALONE_CONDITIONS, TECHNOLOGY, TECHNOLOGY_BASIC, WATER)
 from .config import active_model_version, execution_config, horizon_months, water_max_months
 from .explain import fired_rules
+from .metrics import (build_public_discussion_protocol, compute_esg, compute_health, compute_kpis,
+                      compute_migration_and_capital, compute_political_statuses, derive_seed,
+                      evaluate_ovos_challenge, evaluate_pdk_breach, evaluate_repeat_accident)
 from .protocol import Protocol, meets_funding_threshold, read_protocol
 from .report import render_herald_prompt, render_herald_text, render_report
 
@@ -45,7 +48,8 @@ def paid_in(protocol: Protocol, execution: dict[str, Any]) -> float:
 
 
 def commissioning(protocol: Protocol, execution: dict[str, Any], *,
-                  paid: float | None = None) -> tuple[int | None, list[tuple[int, str]]]:
+                  paid: float | None = None,
+                  extra_delays: list[tuple[int, str]] | None = None) -> tuple[int | None, list[tuple[int, str]]]:
     """Месяц ввода очистных от голосования (None — не введены к году 10) и задержки с причинами."""
     paid = paid_in(protocol, execution) if paid is None else paid
     reconstruction = execution["reconstruction"]
@@ -63,6 +67,8 @@ def commissioning(protocol: Protocol, execution: dict[str, Any], *,
             delays.append((int(cfg["delay_moderate_underfunding_months"]), "умеренный дефицит сметы"))
         else:
             delays.append((int(cfg["delay_underfunded_months"]), "крупный дефицит сметы"))
+    if extra_delays:
+        delays.extend(extra_delays)
     month = protocol.promised_months + sum(months for months, _ in delays)
     return (month, delays) if month <= horizon_months() else (None, delays)
 
@@ -97,9 +103,33 @@ def choose_outcome(protocol: Protocol, facts: dict[str, Any]) -> dict[str, str]:
 def simulate(protocol: Protocol, excluded: str | None = None) -> dict[str, Any]:
     execution = execute(protocol, excluded)
     paid = paid_in(protocol, execution)
-    month, delays = commissioning(protocol, execution, paid=paid)
     # Условие влияет на город, только если выполнено полностью.
     acting = {condition for condition, value in execution["conditions"].items() if value == FULL}
+    support = {role: protocol.supports(role) for role in ROLE_LABELS}
+
+    # 3.3.3. Срыв контрольных точек ПДК аннулирует мораторий и налоговые льготы.
+    pdk_breach = evaluate_pdk_breach(
+        accepted=protocol.accepted,
+        acting=acting,
+        paid_rub=paid,
+        total_cost_rub=protocol.total_cost,
+    )
+    for annulled_id in pdk_breach["annulled"]:
+        acting.discard(annulled_id)
+
+    # 3.3.1. Процедурный риск оспаривания ОВОС сдвигает срок ввода очистных.
+    ovos_challenge = evaluate_ovos_challenge(
+        accepted=protocol.accepted,
+        promised_months=protocol.promised_months,
+        acting=acting,
+        support=support,
+    )
+    extra_delays = [
+        (int(item["delay_months"]), f"ОВОС: {item['label'].lower()}")
+        for item in ovos_challenge["triggers"]
+    ]
+    month, delays = commissioning(protocol, execution, paid=paid, extra_delays=extra_delays)
+
     standalone_measures = [condition for condition in STANDALONE_CONDITIONS
                            if not protocol.accepted and execution["conditions"].get(condition) == PARTIAL]
     facts = {
@@ -115,19 +145,25 @@ def simulate(protocol: Protocol, excluded: str | None = None) -> dict[str, Any]:
         "acting": acting,
         "included": protocol.included,
         "guilt": protocol.conditions[GUILT] if protocol.accepted else None,
-        "support": {role: protocol.supports(role) for role in ROLE_LABELS},
+        "support": support,
         "shares": shares(protocol),
         "late_water_gap": month is not None and month > protocol.promised_months
         and (WATER not in acting or month > water_max_months()),
         "standalone_measures": standalone_measures,
         "over_budget": {role for role in protocol.budgets if protocol.overspend(role) > 0},
         "monitoring_ok": SENSORS in acting,
+        "pdk_breach": pdk_breach,
+        "ovos_challenge": ovos_challenge,
     }
     return {"execution": execution, "facts": facts, "outcome": choose_outcome(protocol, facts)}
 
 
-def forecast(game_result: dict[str, Any]) -> dict[str, Any]:
-    """Рассчитывает прогноз по итогу партии."""
+def forecast(game_result: dict[str, Any], *, seed: int | None = None, roll_events: bool = True) -> dict[str, Any]:
+    """Рассчитывает прогноз по итогу партии (v6).
+
+    До голосования следует передавать `roll_events=False`, чтобы не разыгрывать
+    повторную аварию раньше финала.
+    """
     game_status = game_result.get("status", "completed")
     if game_status != "completed":
         labels = {"running": "продолжается", "failed": "прервана из-за ошибки", "cancelled": "отменена"}
@@ -143,8 +179,92 @@ def forecast(game_result: dict[str, Any]) -> dict[str, Any]:
     run = simulate(protocol)
     facts = run["facts"]
     without_role = {role: simulate(protocol, excluded=role)["outcome"]["name"] for role in ROLE_LABELS}
+
+    resolved_seed = derive_seed(
+        seed=seed if isinstance(seed, int) and not isinstance(seed, bool) else game_result.get("seed"),
+        game_id=game_result.get("game_id"),
+        payload={
+            "total_cost": protocol.total_cost,
+            "contributions": protocol.contributions,
+            "conditions": protocol.conditions,
+            "votes": protocol.votes,
+            "accepted": protocol.accepted,
+        },
+    )
+    paid_part = execution_config()["paid_part"]
+    contributions_paid_rub = {
+        role: protocol.contributions.get(role, 0.0) * float(paid_part[facts["contributions"].get(role, NONE)])
+        for role in ROLE_LABELS
+    }
+    pdk_breach = facts["pdk_breach"]
+    ovos_challenge = facts["ovos_challenge"]
+    repeat_accident = evaluate_repeat_accident(
+        acting=facts["acting"],
+        commissioning_month=facts["month"],
+        seed=resolved_seed,
+        roll_events=roll_events,
+    )
+    health = compute_health(
+        acting=facts["acting"],
+        commissioning_month=facts["month"],
+        pdk_breached=pdk_breach["breached"],
+        repeat_accident_occurred=repeat_accident["occurred"],
+    )
+    migration = compute_migration_and_capital(
+        outcome_id=run["outcome"]["id"],
+        acting=facts["acting"],
+        support=facts["support"],
+        commissioning_month=facts["month"],
+    )
+    esg = compute_esg(
+        accepted=protocol.accepted,
+        acting=facts["acting"],
+        guilt=facts["guilt"],
+        ovos_challenge_level=ovos_challenge["level"],
+        lost_health=health["lost_health"],
+    )
+    political = compute_political_statuses(
+        accepted=protocol.accepted,
+        acting=facts["acting"],
+        guilt=facts["guilt"],
+        commissioning_month=facts["month"],
+        promised_months=protocol.promised_months,
+        net_migration=migration["net_migration"],
+        ovos_challenge_level=ovos_challenge["level"],
+        pdk_breached=pdk_breach["breached"],
+        lost_health=health["lost_health"],
+    )
+    kpis = compute_kpis(
+        accepted=protocol.accepted,
+        acting=facts["acting"],
+        guilt=facts["guilt"],
+        commissioning_month=facts["month"],
+        contributions_paid_rub=contributions_paid_rub,
+        budgets_rub=protocol.budgets,
+        health=health,
+        migration=migration,
+        ovos_challenge=ovos_challenge,
+        pdk_breach=pdk_breach,
+        repeat_accident=repeat_accident,
+        esg=esg,
+    )
+    public_discussion_protocol = build_public_discussion_protocol(
+        accepted=protocol.accepted,
+        promised_months=protocol.promised_months,
+        commissioning_month=facts["month"],
+        acting=facts["acting"],
+        included=set(protocol.included),
+        support=facts["support"],
+        technology=str(protocol.conditions.get(TECHNOLOGY, TECHNOLOGY_BASIC)),
+        ovos_challenge=ovos_challenge,
+        pdk_breach=pdk_breach,
+        repeat_accident=repeat_accident,
+    )
+
     result = {
         "model_version": active_model_version(),
+        "seed": resolved_seed if roll_events else None,
+        "roll_events": roll_events,
         "outcome": run["outcome"],
         "protocol": {**asdict(protocol), "included": protocol.included},
         "financial_load": protocol.financial_load(),
@@ -152,7 +272,23 @@ def forecast(game_result: dict[str, Any]) -> dict[str, Any]:
         "paid": facts["paid"],
         "execution": run["execution"],
         "commissioning_month": facts["month"],
-        "explanation": {"rules": fired_rules(protocol, facts, run["outcome"]), "without_role": without_role},
+        "ovos_review": {
+            "challenge": ovos_challenge,
+            "pdk_breach": pdk_breach,
+            "repeat_accident": repeat_accident,
+        },
+        "metrics": {
+            "health": health,
+            "migration": migration,
+            "esg": esg,
+            "political": political,
+        },
+        "kpis": kpis,
+        "public_discussion_protocol": public_discussion_protocol,
+        "explanation": {
+            "rules": fired_rules(protocol, facts, run["outcome"], repeat_accident=repeat_accident),
+            "without_role": without_role,
+        },
         "warnings": list(protocol.warnings),
     }
     result["report"] = render_report(result)

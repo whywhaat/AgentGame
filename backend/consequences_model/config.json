@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "active_model_version": 5,
+  "active_model_version": 6,
   "horizon_months": 120,
   "timeline_months": [24, 48],
   "water_max_months": 48,
