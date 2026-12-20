@@ -5,12 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from .catalog import (CONDITION_DEFAULTS, CONDITIONS, GAME_VOTES, GUILT, GUILT_LABELS, MIN_COVERAGE_TO_BUILD,
-                      PLANT_MODE, PLANT_MODES, PLANT_REDUCED, ROLE_LABELS, TIMELINE, TIMELINE_MONTHS, YES_NO_CONDITIONS)
+from .catalog import (CONDITION_DEFAULTS, CONDITIONS, GAME_VOTES, GUILT, GUILT_LABELS,
+                      PLANT_MODE, PLANT_MODES, PLANT_REDUCED, ROLE_LABELS, TIMELINE, YES_NO_CONDITIONS)
+from .config import execution_config, timeline_months
 
 
 def meets_funding_threshold(paid: float, total: float) -> bool:
-    return paid / total >= MIN_COVERAGE_TO_BUILD
+    return paid / total >= float(execution_config()["min_coverage_to_build"])
 
 
 @dataclass(frozen=True)
@@ -63,8 +64,8 @@ class Protocol:
 
 def valid(condition: str, value: Any) -> bool:
     if condition == TIMELINE:
-        return isinstance(value, int) and not isinstance(value, bool) and \
-            TIMELINE_MONTHS[0] <= value <= TIMELINE_MONTHS[1]
+        low, high = timeline_months()
+        return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
     if condition == PLANT_MODE:
         return value in PLANT_MODES
     if condition == GUILT:

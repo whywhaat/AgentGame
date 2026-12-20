@@ -5,14 +5,12 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Any
 
-from .catalog import (CONDITIONS, DELAY_MINOR_UNDERFUNDING, DELAY_MODERATE_UNDERFUNDING, DELAY_PARTIAL_RECONSTRUCTION,
-                      DELAY_UNDERFUNDED, FULL, GUILT, HORIZON_MONTHS, MINOR_DEFICIT_RATIO, MODEL_VERSION,
-                      MODERATE_DEFICIT_RATIO, NGO, NONE, OUTCOMES, PAID_PART, PARTIAL, RECONSTRUCTION_OWNER, RESIDENTS,
-                      ROLE_LABELS, SENSORS, STANDALONE_CONDITIONS, WATER, WATER_MAX_MONTHS)
+from .catalog import (CONDITIONS, FULL, GUILT, NGO, NONE, OUTCOMES, PARTIAL, RECONSTRUCTION_OWNER, RESIDENTS,
+                      ROLE_LABELS, SENSORS, STANDALONE_CONDITIONS, WATER)
+from .config import active_model_version, execution_config, horizon_months, water_max_months
 from .explain import fired_rules
 from .protocol import Protocol, meets_funding_threshold, read_protocol
 from .report import render_herald_prompt, render_herald_text, render_report
-from .state import city_state, fates
 
 
 def execute(protocol: Protocol, excluded: str | None = None) -> dict[str, Any]:
@@ -42,7 +40,8 @@ def execute(protocol: Protocol, excluded: str | None = None) -> dict[str, Any]:
 
 def paid_in(protocol: Protocol, execution: dict[str, Any]) -> float:
     """Сколько денег реально внесено: полностью — весь взнос, частично — половина."""
-    return sum(amount * PAID_PART[execution["contributions"][role]] for role, amount in protocol.contributions.items())
+    paid_part = execution_config()["paid_part"]
+    return sum(amount * float(paid_part[execution["contributions"][role]]) for role, amount in protocol.contributions.items())
 
 
 def commissioning(protocol: Protocol, execution: dict[str, Any], *,
@@ -52,19 +51,20 @@ def commissioning(protocol: Protocol, execution: dict[str, Any], *,
     reconstruction = execution["reconstruction"]
     if reconstruction == NONE or not meets_funding_threshold(paid, protocol.total_cost):
         return None, []
+    cfg = execution_config()
     delays = []
     if reconstruction == PARTIAL:
-        delays.append((DELAY_PARTIAL_RECONSTRUCTION, "реконструкция выполнена частично"))
+        delays.append((int(cfg["delay_partial_reconstruction_months"]), "реконструкция выполнена частично"))
     if paid < protocol.total_cost and protocol.total_cost > 0:
         ratio = (protocol.total_cost - paid) / protocol.total_cost
-        if ratio <= MINOR_DEFICIT_RATIO:
-            delays.append((DELAY_MINOR_UNDERFUNDING, "незначительный дефицит сметы"))
-        elif ratio <= MODERATE_DEFICIT_RATIO:
-            delays.append((DELAY_MODERATE_UNDERFUNDING, "умеренный дефицит сметы"))
+        if ratio <= float(cfg["minor_deficit_ratio"]):
+            delays.append((int(cfg["delay_minor_underfunding_months"]), "незначительный дефицит сметы"))
+        elif ratio <= float(cfg["moderate_deficit_ratio"]):
+            delays.append((int(cfg["delay_moderate_underfunding_months"]), "умеренный дефицит сметы"))
         else:
-            delays.append((DELAY_UNDERFUNDED, "крупный дефицит сметы"))
+            delays.append((int(cfg["delay_underfunded_months"]), "крупный дефицит сметы"))
     month = protocol.promised_months + sum(months for months, _ in delays)
-    return (month, delays) if month <= HORIZON_MONTHS else (None, delays)
+    return (month, delays) if month <= horizon_months() else (None, delays)
 
 
 def shares(protocol: Protocol) -> dict[str, float]:
@@ -118,7 +118,7 @@ def simulate(protocol: Protocol, excluded: str | None = None) -> dict[str, Any]:
         "support": {role: protocol.supports(role) for role in ROLE_LABELS},
         "shares": shares(protocol),
         "late_water_gap": month is not None and month > protocol.promised_months
-        and (WATER not in acting or month > WATER_MAX_MONTHS),
+        and (WATER not in acting or month > water_max_months()),
         "standalone_measures": standalone_measures,
         "over_budget": {role for role in protocol.budgets if protocol.overspend(role) > 0},
         "monitoring_ok": SENSORS in acting,
@@ -142,10 +142,9 @@ def forecast(game_result: dict[str, Any]) -> dict[str, Any]:
     protocol = read_protocol(game_result)
     run = simulate(protocol)
     facts = run["facts"]
-    state = city_state(facts)
     without_role = {role: simulate(protocol, excluded=role)["outcome"]["name"] for role in ROLE_LABELS}
     result = {
-        "model_version": MODEL_VERSION,
+        "model_version": active_model_version(),
         "outcome": run["outcome"],
         "protocol": {**asdict(protocol), "included": protocol.included},
         "financial_load": protocol.financial_load(),
@@ -153,9 +152,7 @@ def forecast(game_result: dict[str, Any]) -> dict[str, Any]:
         "paid": facts["paid"],
         "execution": run["execution"],
         "commissioning_month": facts["month"],
-        "state": state,
-        "fates": fates(facts, state),
-        "explanation": {"rules": fired_rules(protocol, facts, state, run["outcome"]), "without_role": without_role},
+        "explanation": {"rules": fired_rules(protocol, facts, run["outcome"]), "without_role": without_role},
         "warnings": list(protocol.warnings),
     }
     result["report"] = render_report(result)

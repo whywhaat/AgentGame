@@ -254,10 +254,7 @@ class GameSession:
         )
 
     def forecast_context(self):
-        return "\n".join(
-            f"{item['label']}: {item['final_value']}"
-            for item in self.state["forecast"]["indicators"]
-        )
+        return ""
 
     def fail(self, code=None, text=None):
         if code is None:

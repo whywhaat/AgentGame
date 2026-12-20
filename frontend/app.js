@@ -446,7 +446,6 @@
       $('protocol-panel').replaceChildren();
       $('live-votes').replaceChildren();
       $('final-votes').replaceChildren();
-      $('final-indicators').replaceChildren();
       $('final-cases').replaceChildren();
       $('final-cases').hidden = true;
       $('final-protocol-body').replaceChildren();
@@ -1193,7 +1192,7 @@
     }
 
     renderProtocol(container, withTitle = true) {
-      const { protocol, forecast } = this.game;
+      const { protocol } = this.game;
       container.hidden = !protocol;
       container.replaceChildren();
       if (!protocol) return;
@@ -1242,18 +1241,6 @@
         }
         container.append(ovosBlock);
       }
-      if (forecast) this.renderIndicators(container, forecast, 'Прогноз при принятии', 'h3');
-    }
-
-    renderIndicators(container, projection, title, heading = 'h2') {
-      container.append(element(heading, title));
-      const list = element('dl', null, 'indicators');
-      for (const metric of projection.indicators) {
-        const group = element('div');
-        group.append(element('dt', metric.label), element('dd', readableValue(metric.final_value)));
-        list.append(group);
-      }
-      container.append(list);
     }
 
     renderRealCases(container, result) {
@@ -1323,7 +1310,6 @@
       $('retry-result').hidden = !game.available_actions.includes('retry_result');
       $('final-heading').hidden = !result;
       $('final-sidebar').hidden = !result && !game.protocol && !game.vote_summary;
-      $('final-indicators').hidden = !result;
 
       this.renderVotes($('final-votes'));
       $('final-protocol').hidden = !game.protocol;
@@ -1343,8 +1329,6 @@
         const paragraphs = (result.herald_text || '').trim().split(/\n\s*\n/).filter(Boolean);
         $('final-text-content').replaceChildren(...paragraphs.map((paragraph) => element('p', paragraph)));
         this.renderRealCases($('final-cases'), result);
-        $('final-indicators').replaceChildren();
-        this.renderIndicators($('final-indicators'), result, 'Итоговые показатели');
       } else {
         $('final-photo').hidden = true;
         $('consequence-photo').removeAttribute('src');

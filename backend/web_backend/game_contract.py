@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
 
 from consequences_model import forecast
-from consequences_model.catalog import HORIZON_MONTHS, SUBSYSTEM_LABELS, TIMELINE_MONTHS
+from consequences_model.catalog import HORIZON_MONTHS, TIMELINE_MONTHS
 from economy import spent_on_role_levers_rub
 from negotiation_game.defaults import get_default_levers
 from negotiation_game.ovos import assess_procedural_ovos
@@ -165,15 +165,6 @@ class GameProtocol(BaseModel):
     warnings: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
-class Indicator(BaseModel):
-    id: str
-    label: str
-    unit: str
-    initial_value: str | int | float | None
-    year_one_value: str | int | float
-    final_value: str | int | float
-
-
 class FinancialLoad(BaseModel):
     role_id: str
     budget_rub: float | None
@@ -188,7 +179,6 @@ class Projection(BaseModel):
     protocol_version: int
     basis: Literal["proposed_protocol", "accepted_protocol", "no_agreement"]
     period_months: int
-    indicators: list[Indicator]
     outcome_title: str
     executed_rub: float
     commissioning_month: int | None
@@ -352,13 +342,8 @@ def votes(raw: dict) -> dict:
 
 def projection(raw: dict, version: int, *, basis: str, images: bool) -> dict:
     prediction = forecast(raw)
-    year_one = prediction["state"]["year_1"]["subsystems"]
-    year_ten = prediction["state"]["year_10"]["subsystems"]
     outcome = prediction["outcome"]
     return {"protocol_version": version, "basis": basis, "period_months": HORIZON_MONTHS,
-            "indicators": [{"id": key, "label": label, "unit": "оценка", "initial_value": None,
-                            "year_one_value": year_one[key], "final_value": year_ten[key]}
-                           for key, label in SUBSYSTEM_LABELS.items()],
             "outcome_title": outcome["name"], "executed_rub": prediction["paid"],
             "commissioning_month": prediction["commissioning_month"], "herald_text": prediction["herald_text"],
             "model_version": prediction["model_version"], "financial_load": prediction["financial_load"],

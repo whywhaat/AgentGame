@@ -4,11 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from .catalog import (CONDITIONS, CORRECTIONS, FULL, MIN_COVERAGE_TO_BUILD, NONE, PARTIAL, RECONSTRUCTION_OWNER,
-                      ROLE_LABELS, SENSORS, SOURCE_FORMALIZATION, SOURCE_OUTCOMES, SOURCE_TABLE_4,
-                      SOURCE_TABLE_5_LAW, SUBSYSTEM_CRITERIA, SUBSYSTEM_LABELS, VOTE_LABELS, WATER, WATER_MAX_MONTHS)
+from .catalog import (CONDITIONS, FULL, NONE, PARTIAL, RECONSTRUCTION_OWNER,
+                      ROLE_LABELS, SENSORS, VOTE_LABELS, WATER)
+from .config import execution_config, water_max_months
 from .protocol import Protocol, meets_funding_threshold
 from .report import millions
+
+SOURCE_FORMALIZATION = "наша формализация"
+SOURCE_TABLE_4 = "Учебник, 3.1, табл. 4"
+SOURCE_TABLE_5_LAW = "Учебник, 3.1, табл. 5 («Право»)"
+SOURCE_OUTCOMES = "каталог исходов (наша формализация)"
 
 
 def rule(step: str, text: str, source: str) -> dict[str, str]:
@@ -63,7 +68,8 @@ def money_rules(protocol: Protocol, facts: dict[str, Any]) -> list[dict[str, str
         ]
         text = f"{covered} → очистные введены на {facts['month']}-м месяце: " + ", ".join(delays) + "."
     elif not meets_funding_threshold(paid, total):
-        text = f"{covered}, меньше {MIN_COVERAGE_TO_BUILD:.0%} → очистные не введены за 10 лет."
+        min_coverage = float(execution_config()["min_coverage_to_build"])
+        text = f"{covered}, меньше {min_coverage:.0%} → очистные не введены за 10 лет."
     elif facts["reconstruction"] == NONE:
         text = f"{covered}. Реконструкция не выполняется, поэтому очистные не введены."
     else:
@@ -72,36 +78,13 @@ def money_rules(protocol: Protocol, facts: dict[str, Any]) -> list[dict[str, str
     rules = [rule("Деньги и сроки", text, SOURCE_FORMALIZATION)]
     if facts["late_water_gap"]:
         if WATER in facts["acting"]:
-            text = f"Подвоз действовал до {WATER_MAX_MONTHS}-го месяца, очистные ввели на {facts['month']}-м месяце."
+            text = f"Подвоз действовал до {water_max_months()}-го месяца, очистные ввели на {facts['month']}-м месяце."
         else:
             text = "На время задержки ввода очистных подвоз воды не был обеспечен полностью."
         rules.append(rule("Временные меры", text, SOURCE_FORMALIZATION))
     return rules
 
 
-def state_rules(state: dict[str, Any]) -> list[dict[str, str]]:
-    year_10 = state["year_10"]["subsystems"]
-    rules = []
-    for subsystem, label in SUBSYSTEM_LABELS.items():
-        source, criteria = SUBSYSTEM_CRITERIA[subsystem]
-        level = year_10[subsystem]
-        correction = state["year_10"]["corrected"].get(subsystem)
-        if correction:
-            rules.append(rule("Состояние города", f"{label} через 10 лет — {level}: уровень задан условием "
-                                                  "протокола, см. поправку ниже.", CORRECTIONS[correction][1]))
-        else:
-            rules.append(rule("Состояние города", f"{label} через 10 лет — {level}: {criteria[level]}.", source))
-    return rules
-
-
-def correction_rules(state: dict[str, Any]) -> list[dict[str, str]]:
-    fired = dict.fromkeys(correction for moment in state.values() for correction in moment["corrected"].values())
-    return [rule("Поправки условий", f"{CORRECTIONS[correction][0]}.", CORRECTIONS[correction][1])
-            for correction in fired]
-
-
-def fired_rules(protocol: Protocol, facts: dict[str, Any], state: dict[str, Any],
-                outcome: dict[str, str]) -> list[dict[str, str]]:
-    return (execution_rules(protocol, facts) + money_rules(protocol, facts) + state_rules(state)
-            + correction_rules(state)
+def fired_rules(protocol: Protocol, facts: dict[str, Any], outcome: dict[str, str]) -> list[dict[str, str]]:
+    return (execution_rules(protocol, facts) + money_rules(protocol, facts)
             + [rule("Исход", f"Исход «{outcome['name']}»: {outcome['rule']}.", SOURCE_OUTCOMES)])

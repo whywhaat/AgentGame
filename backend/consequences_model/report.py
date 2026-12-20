@@ -4,26 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from .catalog import (ACHIEVED, CONDITIONS, FAILED, FULL, GUILT, GUILT_LABELS, MOMENT_LABELS,
-                      PARTIAL, PARTLY, PLANT_MODE, RECONSTRUCTION_LABEL, RECONSTRUCTION_OWNER, ROLE_LABELS, SENSORS,
-                      SUBSYSTEM_LABELS, TARIFFS, TIMELINE, VOTE_LABELS, WATER, WATER_MAX_MONTHS)
+from economy.config import MILLION as MLN
+
+from .catalog import (CONDITIONS, FULL, GUILT, GUILT_LABELS, PARTIAL, PLANT_MODE,
+                      RECONSTRUCTION_LABEL, RECONSTRUCTION_OWNER, ROLE_LABELS, SENSORS,
+                      TARIFFS, TIMELINE, VOTE_LABELS, WATER)
+from .config import water_max_months
 from .protocol import meets_funding_threshold
-
-MLN = 1_000_000
-
-# Показатели критерия 6: из какой подсистемы через 10 лет и как называть её уровень.
-HERALD_INDICATORS = (
-    ("Доверие к администрации", "politics", {ACHIEVED: "восстановлено", PARTLY: "восстановлено частично",
-                                             FAILED: "подорвано"}),
-    ("Негатив к холдингу", "media", {ACHIEVED: "снижен до 60% и ниже", PARTLY: "снижается, но выше 60%",
-                                     FAILED: "остаётся около 90%"}),
-    ("Рабочие места", "economy", {ACHIEVED: "сохранены", PARTLY: "под давлением", FAILED: "под угрозой"}),
-)
-INDICATORS = (
-    ("Экологический риск", "ecology", {ACHIEVED: "низкий", PARTLY: "средний", FAILED: "высокий"}),
-    ("Недовольство и риск протестов", "politics", {ACHIEVED: "низкие", PARTLY: "средние", FAILED: "высокие"}),
-    *HERALD_INDICATORS,
-)
 
 
 def millions(amount: float) -> str:
@@ -71,7 +58,7 @@ def temporary_measures(result: dict[str, Any]) -> str:
     conditions = result["execution"]["conditions"]
     water = conditions.get(WATER, "не включена")
     tariffs = conditions.get(TARIFFS, "не включена")
-    return f"гарантия питьевой воды — {water}, подвоз до ввода очистных, не дольше {WATER_MAX_MONTHS // 12} лет; " \
+    return f"гарантия питьевой воды — {water}, подвоз до ввода очистных, не дольше {water_max_months() // 12} лет; " \
            f"заморозка тарифов на время работ — {tariffs}"
 
 
@@ -127,27 +114,10 @@ def render_report(result: dict[str, Any]) -> str:
                      f"{mln(row['spent_on_conditions_rub'])} | {mln(row['committed_rub'])} | "
                      f"{budget} | {percent} | {excess} |")
 
-    state = result["state"]
-    headers = [MOMENT_LABELS[moment] + (f" ({state[moment]['month']}-й мес.)" if moment == "commissioning"
-                                        and state[moment]["month"] else "") for moment in state]
-    lines += ["", "## Состояние города", "", "| Подсистема | " + " | ".join(headers) + " |",
-              "| --- |" + " --- |" * len(state)]
-    for subsystem, label in SUBSYSTEM_LABELS.items():
-        cells = [moment["subsystems"][subsystem] if moment["subsystems"] else "очистные не введены"
-                 for moment in state.values()]
-        lines.append(f"| {label} | " + " | ".join(cells) + " |")
-
-    year_10 = state["year_10"]["subsystems"]
-    lines += ["", "## Показатели критерия 6", "",
+    lines += ["", "## Итоги по срокам и финансированию", "",
               f"- **Распределение затрат:** {cost_split(result)}.",
-              f"- **Сроки:** {terms(result)}."]
-    lines += [f"- **{name}:** {words[year_10[subsystem]]}." for name, subsystem, words in INDICATORS]
-    lines.append(f"- **Доступность временных мер:** {temporary_measures(result)}.")
-
-    lines += ["", "## Судьбы участников", ""]
-    for role, checks in result["fates"].items():
-        marks = "; ".join(("✓ " if check["met"] else "✗ ") + check["goal"] for check in checks)
-        lines.append(f"- **{ROLE_LABELS[role]}:** {marks}.")
+              f"- **Сроки:** {terms(result)}.",
+              f"- **Доступность временных мер:** {temporary_measures(result)}."]
 
     lines += ["", "## Почему так", ""]
     lines += [f"{number}. {rule['text']} _({rule['source']})_"
@@ -226,8 +196,8 @@ def render_herald_text(result: dict[str, Any]) -> str:
     if water == PARTIAL:
         sentences.append("Обещание подвоза питьевой воды выполнили лишь частично.")
     elif month is not None and month > promised:
-        if water == FULL and month > WATER_MAX_MONTHS:
-            sentences.append(f"Подвоз питьевой воды закончился после {WATER_MAX_MONTHS}-го месяца, ещё до запуска очистных.")
+        if water == FULL and month > water_max_months():
+            sentences.append(f"Подвоз питьевой воды закончился после {water_max_months()}-го месяца, ещё до запуска очистных.")
         elif water == FULL:
             sentences.append("Пока шли работы, мэрия подвозила жителям питьевую воду.")
         else:
@@ -268,34 +238,20 @@ def render_herald_text(result: dict[str, Any]) -> str:
         ),
     }
     if outcome_id == "open_river":
-        sentences.append("Жители и экологи поддержали протокол на голосовании.")
-        year_10 = result["state"]["year_10"]["subsystems"]
-        sentences.extend(f"{name} {words[year_10[subsystem]]}." for name, subsystem, words in HERALD_INDICATORS)
+        sentences.append("Жители и экологи поддержали протокол на голосовании, обязательства выполнены полностью.")
     elif outcome_id in epilogues:
         sentences.append(epilogues[outcome_id])
     return " ".join(sentences)
 
 
 def render_herald_prompt(result: dict[str, Any]) -> str:
-    outcome, state = result["outcome"], result["state"]
-    year_10 = state["year_10"]["subsystems"]
+    outcome = result["outcome"]
     facts = [f"Исход: «{outcome['name']}». {outcome['description']}",
              f"Условия протокола: {protocol_conditions(result)}.",
              f"Сроки: {terms(result)}.",
-             f"Распределение затрат: {cost_split(result)}."]
-    for moment, label in MOMENT_LABELS.items():
-        month, levels = state[moment]["month"], state[moment]["subsystems"]
-        if levels is None:
-            facts.append(f"{label}: очистные не введены за 10 лет.")
-            continue
-        heading = f"{label} ({month}-й мес.)" if moment == "commissioning" else label
-        facts.append(f"{heading}: " + "; ".join(f"{name} — {levels[subsystem]}"
-                                               for subsystem, name in SUBSYSTEM_LABELS.items()) + ".")
-    facts += [f"События: {events(result)}.", f"Временные меры: {temporary_measures(result)}."]
-    facts += [f"{name}: {words[year_10[subsystem]]}." for name, subsystem, words in INDICATORS]
-    for role, checks in result["fates"].items():
-        facts.append(f"{ROLE_LABELS[role]}: " + "; ".join(
-            ("достигнуто — " if check["met"] else "не достигнуто — ") + check["goal"] for check in checks) + ".")
+             f"Распределение затрат: {cost_split(result)}.",
+             f"События: {events(result)}.",
+             f"Временные меры: {temporary_measures(result)}."]
     return "\n".join([
         "Напиши короткую заметку для газеты «Вестник города N, 2036» о том, каким стал город N через 10 лет "
         "после общественных слушаний по реконструкции очистных сооружений.",
