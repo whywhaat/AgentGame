@@ -152,6 +152,15 @@ def render_report(result: dict[str, Any]) -> str:
             lines.append(f"| {label} | {mln(kpi['total_rub'])} | "
                          f"{kpi['lost_health']:,} | {kpi['deaths']:,} |".replace(",", " "))
 
+    if result.get("role_fates"):
+        lines += ["", "## Судьбы участников (10 лет)", ""]
+        for role, label in ROLE_LABELS.items():
+            fate = result["role_fates"].get(role)
+            if not fate:
+                continue
+            tags = f" _({' · '.join(fate['tags'])})_" if fate.get("tags") else ""
+            lines.append(f"- **{label} — {fate['title']}** [{fate['tone_label']}]: {fate['summary']}{tags}")
+
     if result.get("public_discussion_protocol"):
         lines += ["", "## Протокол общественных обсуждений (ОВОС)", "",
                   "| Критерий | Статус | Комментарий |", "| --- | --- | --- |"]

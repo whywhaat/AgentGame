@@ -1828,6 +1828,21 @@
             ],
             "title": "Kpis"
           },
+          "role_fates": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Fates"
+          },
           "public_discussion_protocol": {
             "anyOf": [
               {

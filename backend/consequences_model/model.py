@@ -9,6 +9,7 @@ from .catalog import (CONDITIONS, FULL, GUILT, NGO, NONE, OUTCOMES, PARTIAL, REC
                       ROLE_LABELS, SENSORS, STANDALONE_CONDITIONS, TECHNOLOGY, TECHNOLOGY_BASIC, WATER)
 from .config import active_model_version, execution_config, horizon_months, water_max_months
 from .explain import fired_rules
+from .fates import build_role_fates
 from .metrics import (build_public_discussion_protocol, compute_esg, compute_health, compute_kpis,
                       compute_migration_and_capital, compute_political_statuses, derive_seed,
                       evaluate_ovos_challenge, evaluate_pdk_breach, evaluate_repeat_accident)
@@ -260,6 +261,20 @@ def forecast(game_result: dict[str, Any], *, seed: int | None = None, roll_event
         pdk_breach=pdk_breach,
         repeat_accident=repeat_accident,
     )
+    role_fates = build_role_fates(
+        acting=facts["acting"],
+        guilt=facts["guilt"],
+        commissioning_month=facts["month"],
+        promised_months=protocol.promised_months,
+        ovos_challenge=ovos_challenge,
+        pdk_breach=pdk_breach,
+        repeat_accident=repeat_accident,
+        health=health,
+        migration=migration,
+        esg=esg,
+        political=political,
+        kpis=kpis,
+    )
 
     result = {
         "model_version": active_model_version(),
@@ -284,6 +299,7 @@ def forecast(game_result: dict[str, Any], *, seed: int | None = None, roll_event
             "political": political,
         },
         "kpis": kpis,
+        "role_fates": role_fates,
         "public_discussion_protocol": public_discussion_protocol,
         "explanation": {
             "rules": fired_rules(protocol, facts, run["outcome"], repeat_accident=repeat_accident),

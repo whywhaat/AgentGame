@@ -92,6 +92,16 @@
     "mayor_reelect_min_migration": -1000,
     "governor_critical_lost_health": 15000
   },
+  "fates": {
+    "health_critical": 10000,
+    "health_low": 2000,
+    "esg_toxic": -40.0,
+    "esg_leader": 90.0,
+    "migration_severe": -5000,
+    "migration_warning": -2000,
+    "migration_residents_warning": -1500,
+    "capital_warning_pct": -5.0
+  },
   "kpi_mln": {
     "industrial_holding": {
       "profit_100_per_month": 10.0,

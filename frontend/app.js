@@ -1298,6 +1298,67 @@
       container.append(list);
     }
 
+    renderFinalFates(container, result) {
+      const fates = result.role_fates;
+      container.replaceChildren();
+      container.hidden = !fates || typeof fates !== 'object';
+      if (container.hidden) return;
+
+      const roleOrder = ['industrial_holding', 'city_administration', 'regional_government', 'city_residents', 'environmental_ngo'];
+      const cards = [];
+      const formatSignedMln = (value) => {
+        const num = Number(value || 0);
+        const sign = num > 0 ? '+' : num < 0 ? '−' : '';
+        return `${sign}${formatNumber.format(Math.abs(num))} млн ₽`;
+      };
+
+      for (const roleId of roleOrder) {
+        const fate = fates[roleId];
+        if (!fate) continue;
+        const tone = ['danger', 'warning', 'success', 'neutral'].includes(fate.tone) ? fate.tone : 'neutral';
+        const card = element('article', null, `fate-card fate-tone-${tone}`);
+        const top = element('div', null, 'fate-top');
+        top.append(
+          element('h3', this.roleName(roleId), 'fate-role'),
+          element('p', fate.title, 'fate-title'),
+        );
+        if (fate.status_label && fate.status_label !== fate.title) {
+          top.append(element('p', fate.status_label, 'fate-status'));
+        }
+        top.append(element('p', fate.summary, 'fate-summary'));
+        if (fate.tags?.length) {
+          top.append(element('p', fate.tags.join(' · '), 'fate-tags-line'));
+        }
+        card.append(top);
+
+        const footer = element('footer', null, 'fate-footer');
+        if (fate.kpi_mln != null) {
+          const benefit = element('div', null, 'fate-benefit');
+          benefit.append(
+            element('span', 'Личная выгода', 'fate-benefit-label'),
+            element('span', formatSignedMln(fate.kpi_mln), `fate-benefit-value${Number(fate.kpi_mln) < 0 ? ' metric-alert' : ''}`),
+          );
+          footer.append(benefit);
+        }
+        const swatch = element('span', '', `fate-swatch fate-swatch-${tone}`);
+        swatch.setAttribute('role', 'img');
+        swatch.setAttribute('aria-label', fate.tone_label || tone);
+        swatch.setAttribute('title', fate.tone_label || tone);
+        footer.append(swatch);
+        card.append(footer);
+        cards.push(card);
+      }
+
+      if (!cards.length) {
+        container.hidden = true;
+        return;
+      }
+      container.append(element('h2', 'Судьба сторон'));
+      const grid = element('div', null, 'fates-grid');
+      grid.append(...cards);
+      container.append(grid);
+    }
+
     renderFinalMetrics(container, result) {
       const { metrics, kpis, ovos_review: ovos } = result;
       container.replaceChildren();
@@ -1350,11 +1411,11 @@
       }
 
       if (kpis) {
-        container.append(element('h3', 'Личные KPI сторон'));
+        container.append(element('h3', 'Личная выгода сторон'));
         const table = element('table', null, 'metrics-table');
         const head = element('thead');
         const hr = element('tr');
-        hr.append(element('th', 'Роль'), element('th', 'KPI (10 лет)'), element('th', 'Здоровье / Умерли'));
+        hr.append(element('th', 'Роль'), element('th', 'Личная выгода (10 лет)'), element('th', 'Здоровье / Умерли'));
         head.append(hr);
         table.append(head);
         const body = element('tbody');
@@ -1520,6 +1581,7 @@
         const paragraphs = (result.herald_text || '').trim().split(/\n\s*\n/).filter(Boolean);
         $('final-text-content').replaceChildren(...paragraphs.map((paragraph) => element('p', paragraph)));
         this.renderRealCases($('final-cases'), result);
+        this.renderFinalFates($('final-fates'), result);
         this.renderFinalMetrics($('final-metrics'), result);
         this.renderFinalOvosDetails($('final-ovos-details'), $('final-ovos-body'), result);
       } else {
@@ -1528,6 +1590,8 @@
         $('final-text-content').replaceChildren();
         $('final-cases').replaceChildren();
         $('final-cases').hidden = true;
+        $('final-fates').replaceChildren();
+        $('final-fates').hidden = true;
         $('final-metrics').replaceChildren();
         $('final-metrics').hidden = true;
         $('final-ovos-body').replaceChildren();

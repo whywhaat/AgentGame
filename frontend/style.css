@@ -1613,6 +1613,117 @@ input[type="checkbox"] {
   margin-bottom: 32px;
 }
 
+.final-fates {
+  margin-bottom: 32px;
+}
+
+.fates-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.fate-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 290px;
+  padding: 20px 18px 16px;
+  border: none;
+  border-radius: 0;
+  background: #ececea;
+}
+
+.fate-top {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fate-role {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0;
+}
+
+.fate-title {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 24px;
+  color: var(--ink);
+}
+
+.fate-status {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: -4px;
+}
+
+.fate-summary {
+  font-size: 14px;
+  line-height: 20px;
+  color: #222222;
+}
+
+.fate-tags-line {
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--muted);
+}
+
+.fate-footer {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fate-benefit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fate-benefit-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.fate-benefit-value {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.fate-swatch {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.fate-swatch-danger {
+  background: var(--err);
+}
+
+.fate-swatch-warning {
+  background: #9a6b00;
+}
+
+.fate-swatch-success {
+  background: #1f5a38;
+}
+
+.fate-swatch-neutral {
+  background: #666666;
+}
+
 .real-cases-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2123,6 +2234,9 @@ input[type="checkbox"] {
   .real-cases-list {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
+  }
+  .fates-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

@@ -190,6 +190,7 @@ class Projection(BaseModel):
     ovos_review: dict | None = None
     metrics: dict | None = None
     kpis: dict[str, dict] | None = None
+    role_fates: dict[str, dict] | None = None
     public_discussion_protocol: list[dict] | None = None
 
 
@@ -377,5 +378,6 @@ def projection(
         payload["ovos_review"] = prediction.get("ovos_review")
         payload["metrics"] = prediction.get("metrics")
         payload["kpis"] = prediction.get("kpis")
+        payload["role_fates"] = prediction.get("role_fates")
         payload["public_discussion_protocol"] = prediction.get("public_discussion_protocol")
     return payload

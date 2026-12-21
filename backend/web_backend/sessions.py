@@ -109,7 +109,10 @@ class GameSession:
         if (
             state["status"] == "completed"
             and result
-            and result.get("model_version") != MODEL_VERSION
+            and (
+                result.get("model_version") != MODEL_VERSION
+                or result.get("role_fates") is None
+            )
             and self.record.get("result_input")
         ):
             try:

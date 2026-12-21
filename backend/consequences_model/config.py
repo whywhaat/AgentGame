@@ -67,6 +67,11 @@ def political_config() -> dict[str, int]:
     return load_model_config()["political"]
 
 
+def fates_config() -> dict[str, float]:
+    """Пороги промежуточных метрик для дерева исходов 5 ролей (4.2)."""
+    return load_model_config()["fates"]
+
+
 def kpi_config() -> dict[str, dict[str, float]]:
     """Параметры личных денежных KPI ролей в млн ₽ (4)."""
     return load_model_config()["kpi_mln"]
