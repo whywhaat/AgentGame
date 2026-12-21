@@ -11,8 +11,7 @@ from .protocol import Protocol, meets_funding_threshold
 from .report import millions
 
 SOURCE_FORMALIZATION = "наша формализация"
-SOURCE_TABLE_4 = "Учебник, 3.1, табл. 4"
-SOURCE_TABLE_5_LAW = "Учебник, 3.1, табл. 5 («Право»)"
+SOURCE_OVOS_MONITORING = "процедура ОВОС и мониторинг (наша формализация)"
 SOURCE_OUTCOMES = "каталог исходов (наша формализация)"
 
 
@@ -50,10 +49,10 @@ def execution_rules(protocol: Protocol, facts: dict[str, Any]) -> list[dict[str,
 
     if SENSORS not in protocol.included:
         rules.append(rule("Исполнение", "Открытые датчики не включены в протокол: независимого контроля нет, "
-                                        "истинное состояние реки неизвестно.", SOURCE_TABLE_4))
+                                        "истинное состояние реки неизвестно.", SOURCE_OVOS_MONITORING))
     elif facts["monitoring_ok"]:
         rules.append(rule("Исполнение", "Открытые датчики НКО публикуют данные, доступные всем сторонам.",
-                          SOURCE_TABLE_5_LAW))
+                          SOURCE_OVOS_MONITORING))
     return rules
 
 

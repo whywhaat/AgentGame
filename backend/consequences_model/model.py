@@ -5,16 +5,18 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Any
 
-from .catalog import (CONDITIONS, FULL, GUILT, NGO, NONE, OUTCOMES, PARTIAL, RECONSTRUCTION_OWNER, RESIDENTS,
-                      ROLE_LABELS, SENSORS, STANDALONE_CONDITIONS, TECHNOLOGY, TECHNOLOGY_BASIC, WATER)
-from .config import active_model_version, execution_config, horizon_months, water_max_months
+from .catalog import (CONDITIONS, FULL, GUILT, NGO, NONE, OUTCOMES, PARTIAL, PLANT_MODE, PUBLIC_OVERSIGHT,
+                      RECONSTRUCTION_OWNER, RESIDENTS, ROLE_LABELS, SENSORS, STANDALONE_CONDITIONS,
+                      TECHNOLOGY, TECHNOLOGY_BASIC, WATER)
+from .config import (active_model_version, execution_config, fates_config, horizon_months,
+                     migration_config, water_max_months)
 from .explain import fired_rules
 from .fates import build_role_fates
 from .metrics import (build_public_discussion_protocol, compute_esg, compute_health, compute_kpis,
                       compute_migration_and_capital, compute_political_statuses, derive_seed,
                       evaluate_ovos_challenge, evaluate_pdk_breach, evaluate_repeat_accident)
 from .protocol import Protocol, meets_funding_threshold, read_protocol
-from .report import render_herald_prompt, render_herald_text, render_report
+from .report import render_herald_text, render_report
 
 
 def execute(protocol: Protocol, excluded: str | None = None) -> dict[str, Any]:
@@ -79,13 +81,42 @@ def shares(protocol: Protocol) -> dict[str, float]:
     return {role: protocol.contributions.get(role, 0) / protocol.total_cost for role in ROLE_LABELS}
 
 
+def _is_open_river_gold(f: dict[str, Any]) -> bool:
+    long_70_limit = int(migration_config()["capital_long_70_threshold_months"])
+    return (
+        f["month"] is not None
+        and f["month"] <= f["promised_months"]
+        and not (f["has_plant_70"] and f["month"] > long_70_limit)
+        and f["monitoring_ok"]
+        and f["has_ndt"]
+        and f["has_oversight"]
+        and f["ovos_challenge"]["level"] == "low"
+        and not f["pdk_breach"]["breached"]
+        and not f.get("repeat_accident_occurred", False)
+        and all(value == FULL for value in f["levels"])
+        and f["support"][RESIDENTS]
+        and f["support"][NGO]
+    )
+
+
+def _is_industrial_slump(f: dict[str, Any]) -> bool:
+    net_migration = f.get("net_migration")
+    if net_migration is None or f["month"] is None or not f["has_plant_70"]:
+        return False
+    min_months = int(migration_config()["capital_long_70_threshold_months"])
+    max_migration = int(fates_config()["migration_warning"])
+    return f["month"] > min_months and net_migration <= max_migration
+
+
 # Исходы проверяются по порядку, срабатывает первый подходящий.
 ACCEPTED_RULES = (
     ("nedostroy", lambda f: f["month"] is None),
+    ("second_accident", lambda f: bool(f.get("repeat_accident_occurred", False))),
+    ("pdk_failure", lambda f: bool(f["pdk_breach"]["breached"])),
     ("without_residents", lambda f: not f["support"][RESIDENTS] and not f["support"][NGO]),
     ("dolgostroy", lambda f: f["late_water_gap"]),
-    ("open_river", lambda f: f["month"] is not None and f["month"] <= f["promised_months"] and f["monitoring_ok"]
-        and all(value == FULL for value in f["levels"]) and f["support"][RESIDENTS] and f["support"][NGO]),
+    ("industrial_slump", _is_industrial_slump),
+    ("open_river", _is_open_river_gold),
     ("closed_data", lambda f: not f["monitoring_ok"]),
     ("compromise", lambda f: True),
 )
@@ -153,8 +184,13 @@ def simulate(protocol: Protocol, excluded: str | None = None) -> dict[str, Any]:
         "standalone_measures": standalone_measures,
         "over_budget": {role for role in protocol.budgets if protocol.overspend(role) > 0},
         "monitoring_ok": SENSORS in acting,
+        "has_ndt": TECHNOLOGY in acting,
+        "has_oversight": PUBLIC_OVERSIGHT in acting,
+        "has_plant_70": PLANT_MODE in acting,
         "pdk_breach": pdk_breach,
         "ovos_challenge": ovos_challenge,
+        "repeat_accident_occurred": False,
+        "net_migration": None,
     }
     return {"execution": execution, "facts": facts, "outcome": choose_outcome(protocol, facts)}
 
@@ -174,7 +210,6 @@ def forecast(game_result: dict[str, Any], *, seed: int | None = None, roll_event
             "game_status": game_status,
             "herald_text": "Игра не завершена. Итоги последствий появятся после завершения партии.",
             "report": f"# Прогноз не рассчитан\n\nИгра не завершена: {label}. Смотрите промежуточный отчёт переговоров.",
-            "herald_prompt": "",
         }
     protocol = read_protocol(game_result)
     run = simulate(protocol)
@@ -205,6 +240,8 @@ def forecast(game_result: dict[str, Any], *, seed: int | None = None, roll_event
         seed=resolved_seed,
         roll_events=roll_events,
     )
+    facts["repeat_accident_occurred"] = bool(repeat_accident["occurred"])
+    gold_candidate = "open_river" if (protocol.accepted and _is_open_river_gold(facts)) else run["outcome"]["id"]
     health = compute_health(
         acting=facts["acting"],
         commissioning_month=facts["month"],
@@ -212,11 +249,13 @@ def forecast(game_result: dict[str, Any], *, seed: int | None = None, roll_event
         repeat_accident_occurred=repeat_accident["occurred"],
     )
     migration = compute_migration_and_capital(
-        outcome_id=run["outcome"]["id"],
+        outcome_id=gold_candidate,
         acting=facts["acting"],
         support=facts["support"],
         commissioning_month=facts["month"],
     )
+    facts["net_migration"] = migration["net_migration"]
+    outcome = choose_outcome(protocol, facts)
     esg = compute_esg(
         accepted=protocol.accepted,
         acting=facts["acting"],
@@ -280,7 +319,7 @@ def forecast(game_result: dict[str, Any], *, seed: int | None = None, roll_event
         "model_version": active_model_version(),
         "seed": resolved_seed if roll_events else None,
         "roll_events": roll_events,
-        "outcome": run["outcome"],
+        "outcome": outcome,
         "protocol": {**asdict(protocol), "included": protocol.included},
         "financial_load": protocol.financial_load(),
         "promised_months": protocol.promised_months,
@@ -302,12 +341,11 @@ def forecast(game_result: dict[str, Any], *, seed: int | None = None, roll_event
         "role_fates": role_fates,
         "public_discussion_protocol": public_discussion_protocol,
         "explanation": {
-            "rules": fired_rules(protocol, facts, run["outcome"], repeat_accident=repeat_accident),
+            "rules": fired_rules(protocol, facts, outcome, repeat_accident=repeat_accident),
             "without_role": without_role,
         },
         "warnings": list(protocol.warnings),
     }
     result["report"] = render_report(result)
     result["herald_text"] = render_herald_text(result)
-    result["herald_prompt"] = render_herald_prompt(result)
     return result

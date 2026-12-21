@@ -1,4 +1,4 @@
-"""Шаг 5: отчёт по шаблону (без LLM) и промпт для «Вестника города N, 2036»."""
+"""Шаг 5: отчёт по шаблону (без LLM) и газетная заметка «Вестника города N, 2036»."""
 
 from __future__ import annotations
 
@@ -29,17 +29,6 @@ def terms(result: dict[str, Any]) -> str:
     return f"обещано {promised} мес., очистные введены на {month}-м месяце"
 
 
-def events(result: dict[str, Any]) -> str:
-    month, promised = result["commissioning_month"], result["promised_months"]
-    if month is None:
-        happened = ["очистные не введены за 10 лет"]
-    elif month > promised:
-        happened = [f"очистные введены на {month}-м месяце, на {month - promised} мес. позже обещанного"]
-    else:
-        happened = [f"очистные введены в обещанный срок, на {month}-м месяце"]
-    return "; ".join(happened)
-
-
 def condition_value(condition: str, value: Any) -> str:
     if condition == GUILT:
         return GUILT_LABELS[value]
@@ -62,17 +51,6 @@ def temporary_measures(result: dict[str, Any]) -> str:
     tariffs = conditions.get(TARIFFS, "не включена")
     return f"гарантия питьевой воды — {water}, подвоз до ввода очистных, не дольше {water_max_months() // 12} лет; " \
            f"заморозка тарифов на время работ — {tariffs}"
-
-
-def protocol_conditions(result: dict[str, Any]) -> str:
-    if not result["protocol"]["accepted"]:
-        return "протокол не принят, его условия не вступили в силу"
-    conditions = result["protocol"]["conditions"]
-    included = [f"{CONDITIONS[condition]['label'][0].lower()}{CONDITIONS[condition]['label'][1:]} — {level}"
-                for condition, level in result["execution"]["conditions"].items()]
-    return (f"срок реконструкции {conditions[TIMELINE]} мес.; режим работы комбината {conditions[PLANT_MODE]}; "
-            f"вина за аварию {GUILT_LABELS[conditions[GUILT]]}; "
-            + ("включены: " + ", ".join(included) if included else "других условий не включено"))
 
 
 def cost_split(result: dict[str, Any]) -> str:
@@ -291,6 +269,18 @@ def render_herald_text(result: dict[str, Any]) -> str:
         sentences.append("Затяжной режим работы комбината на 70% мощности заметно ударил по деловой активности и доходам города.")
 
     epilogues = {
+        "second_accident": (
+            "Даже построенные сооружения не уберегли реку от нового удара: доверие горожан к комбинату и надзору "
+            "оказалось подорвано надолго, а экологическая повестка вновь стала главной темой города N."
+        ),
+        "pdk_failure": (
+            "Формальные обещания не выдержали проверки контрольными точками: после срыва ПДК город вернулся к "
+            "взаимным претензиям, надзорным проверкам и праву жителей на протест."
+        ),
+        "industrial_slump": (
+            "Воздух и река стали чище, но цена оказалась тяжёлой: длительное сжатие производства ударило по "
+            "зарплатам и подрядчикам, и часть семей уехала искать работу в другие регионы."
+        ),
         "closed_data": (
             "Хотя вода стала заметно чище и очистные справляются с нагрузкой, закрытость замеров порождает слухи: "
             "горожане с недоверием смотрят на официальные отчёты, а репутационный фон вокруг холдинга остаётся насторожённым."
@@ -308,60 +298,15 @@ def render_herald_text(result: dict[str, Any]) -> str:
             "неочищенные стоки продолжают поступать в реку, а вокруг комбината и мэрии не утихает затяжной конфликт."
         ),
         "compromise": (
-            "Итоговое решение далось путём взаимных уступок: не все условия сработали в полном объёме, "
-            "но город получил обновлённые очистные и сумел удержать баланс между состоянием реки, тарифами и стабильностью работы предприятия."
+            "Итоговое решение далось путём взаимных уступок: не все меры вышли на максимальный уровень, "
+            "но город получил обновлённые очистные без повторной аварии и срыва ключевых ограничений."
         ),
     }
     if outcome_id == "open_river":
-        sentences.append("Жители и экологи поддержали протокол на голосовании, обязательства выполнены полностью.")
+        sentences.append(
+            "Очистные модернизированы по технологии НДТ, жители и экологи поддержали протокол на голосовании, "
+            "а открытые датчики и общественная приёмка ОВОС закрепили доверие к проекту."
+        )
     elif outcome_id in epilogues:
         sentences.append(epilogues[outcome_id])
     return " ".join(sentences)
-
-
-def render_herald_prompt(result: dict[str, Any]) -> str:
-    outcome = result["outcome"]
-    facts = [f"Исход: «{outcome['name']}». {outcome['description']}",
-             f"Условия протокола: {protocol_conditions(result)}.",
-             f"Сроки: {terms(result)}.",
-             f"Распределение затрат: {cost_split(result)}.",
-             f"События: {events(result)}.",
-             f"Временные меры: {temporary_measures(result)}."]
-    ovos = result.get("ovos_review") or {}
-    if (ovos.get("challenge") or {}).get("triggers"):
-        facts.append(f"Оспаривание ОВОС: задержка +{ovos['challenge']['delay_months']} мес., штраф холдингу −{ovos['challenge']['fine_mln']:g} млн ₽.")
-    if (ovos.get("pdk_breach") or {}).get("breached"):
-        annulled_ids = ovos["pdk_breach"].get("annulled") or []
-        if annulled_ids:
-            names = ", ".join(CONDITIONS[cid]["label"].lower() for cid in annulled_ids)
-            facts.append(f"План ПДК: контрольные точки сорваны; аннулированы: {names}.")
-        else:
-            facts.append("План ПДК: контрольные точки сорваны, назначен штраф холдингу.")
-    acc = ovos.get("repeat_accident") or {}
-    if acc.get("rolled") and acc.get("occurred"):
-        facts.append(f"Повторная авария: произошла (риск был {acc['risk_pct']}%).")
-    metrics = result.get("metrics") or {}
-    if metrics.get("health"):
-        h = metrics["health"]
-        facts.append(f"Здоровье за 10 лет: потеряли здоровье {h['lost_health']} чел., умерли {h['deaths']} чел.")
-    if metrics.get("migration"):
-        m = metrics["migration"]
-        facts.append(f"Миграция за 10 лет: {m['net_migration']:+} чел., капитализация города {m['city_capital_pct']:+.1f}%.")
-    if metrics.get("political"):
-        p = metrics["political"]
-        facts.append(f"Статус властей: мэр — {p['mayor_status']}; губернатор — {p['governor_status']}.")
-    return "\n".join([
-        "Напиши короткую заметку для газеты «Вестник города N, 2036» о том, каким стал город N через 10 лет "
-        "после общественных слушаний по реконструкции очистных сооружений.",
-        "",
-        "Правила:",
-        "- Опирайся только на факты ниже. Не добавляй фактов, событий и чисел, которых нет в списке.",
-        "- Не утверждай ущерб здоровью людей или банкротство как установленный факт.",
-        "- 150–250 слов, живой газетный стиль, на русском языке.",
-        "- Весь ответ напиши одним абзацем, без заголовков, списков, таблиц и переносов строк.",
-        "- Пиши только об итогах игры: без методических пояснений, ссылок на источники, сравнений с эталоном "
-        "и оговорок об учебном прогнозе.",
-        "",
-        "Факты:",
-        *[f"- {fact}" for fact in facts],
-    ])
