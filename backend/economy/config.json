@@ -42,7 +42,26 @@
       }
     },
     "guilt": {},
-    "protest_moratorium": {}
+    "protest_moratorium": {},
+    "technology": {
+      "by_value": {
+        "basic": {},
+        "ndt": {
+          "industrial_holding": -60
+        }
+      }
+    },
+    "public_oversight": {
+      "when_true": {
+        "industrial_holding": -20
+      }
+    },
+    "pdk_plan": {
+      "when_true": {
+        "industrial_holding": -30,
+        "regional_government": -10
+      }
+    }
   },
   "presets": {
     "balanced_crisis": {

@@ -1367,6 +1367,25 @@
             },
             "type": "array",
             "title": "Items"
+          },
+          "ovos_status": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ovos Status"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
           }
         },
         "type": "object",
@@ -1543,77 +1562,6 @@
         ],
         "title": "GameSnapshot"
       },
-      "Indicator": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "label": {
-            "type": "string",
-            "title": "Label"
-          },
-          "unit": {
-            "type": "string",
-            "title": "Unit"
-          },
-          "initial_value": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Initial Value"
-          },
-          "year_one_value": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              }
-            ],
-            "title": "Year One Value"
-          },
-          "final_value": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              }
-            ],
-            "title": "Final Value"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "label",
-          "unit",
-          "initial_value",
-          "year_one_value",
-          "final_value"
-        ],
-        "title": "Indicator"
-      },
       "ManualSettings": {
         "properties": {
           "mode": {
@@ -1778,13 +1726,6 @@
             "type": "integer",
             "title": "Period Months"
           },
-          "indicators": {
-            "items": {
-              "$ref": "#/components/schemas/Indicator"
-            },
-            "type": "array",
-            "title": "Indicators"
-          },
           "outcome_title": {
             "type": "string",
             "title": "Outcome Title"
@@ -1847,6 +1788,75 @@
               }
             ],
             "title": "Report Markdown"
+          },
+          "ovos_review": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ovos Review"
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metrics"
+          },
+          "kpis": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kpis"
+          },
+          "role_fates": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Fates"
+          },
+          "public_discussion_protocol": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Discussion Protocol"
           }
         },
         "type": "object",
@@ -1854,7 +1864,6 @@
           "protocol_version",
           "basis",
           "period_months",
-          "indicators",
           "outcome_title",
           "executed_rub",
           "commissioning_month",

@@ -2,9 +2,11 @@
 !pyproject.toml
 !uv.lock
 !backend/consequences_model/*.py
+!backend/consequences_model/config.json
 !backend/economy/*.py
 !backend/economy/config.json
 !backend/negotiation_game/*.py
+!backend/negotiation_game/levers.json
 !backend/web_backend/*.py
 !backend/web_backend/migrations/*.sql
 !backend/web_backend/openapi.json

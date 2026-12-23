@@ -7,11 +7,12 @@ import random
 from contextlib import nullcontext
 from typing import Any, Literal
 
-from economy import lever_cost_rub, lever_effect_summary, project_cost_rub
+from .defaults import DEFAULT_PROJECT_COST
 from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, ValidationError
 
+from .ovos import render_procedural_ovos
 from .report import (
     format_money,
     render_dialogue,
@@ -35,7 +36,6 @@ from .schemas import (
     strip_custom_instruction,
 )
 
-DEFAULT_PROJECT_COST = project_cost_rub()  # Единая смета по умолчанию из economy/config.json
 DEFAULT_VOTING_TEMPERATURE = 0.1
 BargainingOrder = Literal["round_robin", "dynamic"]
 BARGAINING_ORDERS: tuple[BargainingOrder, ...] = ("round_robin", "dynamic")
@@ -109,105 +109,6 @@ CLARIFICATION_BY_ROLE = {
     "city_residents": "Администрация, как вы предлагаете обеспечить жителей питьевой водой до запуска очистных?",
     "environmental_ngo": "Холдинг, какой режим работы вы готовы зафиксировать до запуска новых очистных?",
 }
-
-
-def _get_default_settings() -> dict:
-    """Базовая конфигурация условий сценария."""
-    return {
-        "total_cost": DEFAULT_PROJECT_COST,
-        "levers": [
-            {
-                "id": "guilt",
-                "title": "Признание вины за аварию",
-                "aliases": ["вина", "виновность", "ответственность_за_аварию", "guilt"],
-                "type": "str",
-                "allowed": ["shared", "holding", "city"],
-                "owner": "Региональная власть",
-                "cost": 0.0,
-                "default": "shared",
-                "description": "Юридическое признание вины: shared (обоюдная вина — компромисс), holding (вина завода), city (вина города)",
-            },
-            {
-                "id": "plant_mode",
-                "title": "Режим работы предприятия",
-                "aliases": ["режим", "мощность", "режим_завода", "plant_mode"],
-                "type": "str",
-                "allowed": ["100%", "70%"],
-                "owner": "Промышленный холдинг",
-                "cost": lever_cost_rub("plant_mode"),
-                "effect_hint": lever_effect_summary("plant_mode"),
-                "default": "100%",
-                "description": "Режим мощности комбината: 100% (сохранение занятости и выручки), 70% (временное ограничение для снижения сбросов, −60 млн руб. к бюджету холдинга)",
-            },
-            {
-                "id": "timeline",
-                "title": "Срок реконструкции (мес.)",
-                "aliases": ["срок", "время", "месяцы", "timeline", "timeline_months"],
-                "type": "int",
-                "owner": "Промышленный холдинг",
-                "cost": 0.0,
-                "effect_hint": lever_effect_summary("timeline"),
-                "default": 36,
-                "min_value": 24,
-                "max_value": 48,
-                "description": "Срок ввода пусковых комплексов очистных сооружений: 24 мес. (−50 млн руб.), 36 мес. (0 руб.) или 48 мес. (+40 млн руб. к бюджету холдинга)",
-            },
-            {
-                "id": "tariffs_freeze",
-                "title": "Заморозка тарифов ЖКХ",
-                "aliases": ["тарифы", "заморозка", "заморозка_тарифов", "tariffs", "tariffs_freeze"],
-                "type": "bool",
-                "owner": "Администрация города N",
-                "cost": lever_cost_rub("tariffs_freeze"),
-                "effect_hint": lever_effect_summary("tariffs_freeze"),
-                "default": False,
-                "description": "Мораторий на повышение тарифов на водоснабжение и водоотведение (субсидирование из бюджета города −40 млн руб.)",
-            },
-            {
-                "id": "tax_relief",
-                "title": "Налоговые льготы предприятию",
-                "aliases": ["льготы", "налоги", "налоговые_льготы", "tax", "tax_relief"],
-                "type": "bool",
-                "owner": "Региональная власть",
-                "cost": lever_cost_rub("tax_relief"),
-                "effect_hint": lever_effect_summary("tax_relief"),
-                "default": False,
-                "description": "Региональные налоговые льготы холдингу (Регион −40 млн руб., Промкомплекс +80 млн руб. к доступному бюджету)",
-            },
-            {
-                "id": "open_sensors",
-                "title": "Открытые эко-датчики 24/7",
-                "aliases": ["датчики", "мониторинг", "экомониторинг", "сенсоры", "open_sensors", "sensors"],
-                "type": "bool",
-                "owner": "Экологическая организация (НКО)",
-                "cost": lever_cost_rub("open_sensors"),
-                "effect_hint": lever_effect_summary("open_sensors"),
-                "default": False,
-                "description": "Установка автоматических станций онлайн-контроля сбросов с открытой публикацией 24/7 (затраты Эко-НКО −30 млн руб.)",
-            },
-            {
-                "id": "protest_moratorium",
-                "title": "Мораторий на протесты и судебные иски",
-                "aliases": ["протесты", "мораторий", "митинги", "иски", "protest_moratorium", "moratorium"],
-                "type": "bool",
-                "owner": "Инициативная группа жителей",
-                "cost": 0.0,
-                "default": False,
-                "description": "Отказ жителей и активистов от перекрытия дорог, несанкционированных акций и отзыв коллективных исков в суд",
-            },
-            {
-                "id": "water_supply",
-                "title": "Гарантия питьевой воды жителям",
-                "aliases": ["вода", "водоснабжение", "питьевая_вода", "water", "water_supply"],
-                "type": "bool",
-                "owner": "Администрация города N",
-                "cost": lever_cost_rub("water_supply"),
-                "effect_hint": lever_effect_summary("water_supply"),
-                "default": False,
-                "description": "Внебюджетная доставка чистой питьевой воды жителям моногорода до ввода сооружений (затраты города −50 млн руб.)",
-            },
-        ],
-    }
 
 
 class NegotiationEngine:
@@ -490,7 +391,7 @@ class NegotiationEngine:
                             + "\nДля обращения ко всем используй addressed_to=everyone. Не угадывай ID. "
                             "Не меняй смысл своей позиции ради валидации. Денежные требования запиши "
                             "в pledge_demands, требования условий — в condition_demands. "
-                            "value_json — значение строкой: true, false, 36, 70%, holding. "
+                            "value_json — значение строкой: true, false, 36, 70%, basic, ndt, holding. "
                             "Только точные значения из ограничений условия. "
                             "Собственные условия запиши в own_conditions, требования — точному владельцу из карты ниже. "
                             "counter_to для нового требования — пустая строка. "
@@ -507,6 +408,14 @@ class NegotiationEngine:
                             repair_note += (
                                 "В этом же ходе укажи own_contribution.action=set и amount_millions не выше "
                                 "доступного потолка с учётом стоимости включаемых условий.\n"
+                            )
+                        elif "превышает доступный бюджет" in str(exc):
+                            repair_note += (
+                                "Уменьши требуемый взнос в pledge_demands, чтобы он не превышал доступный бюджет адресата.\n"
+                            )
+                        elif "недостаточно бюджета" in str(exc):
+                            repair_note += (
+                                "У роли недостаточно бюджета для этого условия: не включай его сейчас или сначала высвободи бюджет.\n"
                             )
                         elif "accept требует явно указать" in str(exc):
                             repair_note += (
@@ -1031,6 +940,7 @@ class NegotiationEngine:
                     speaker, current["profile"], state, levers_config, total_cost
                 )
             )
+            user_sections.append(render_procedural_ovos(state, total_cost))
             if forecast_context:
                 user_sections.append("Прогноз по протоколу:\n" + forecast_context)
         else:
@@ -1049,6 +959,7 @@ class NegotiationEngine:
                 user_sections.append(
                     render_draft_treaty(state, levers_config, total_cost)
                 )
+                user_sections.append(render_procedural_ovos(state, total_cost))
             else:
                 user_sections.append(render_state(state, levers_config, total_cost))
             incoming = []
@@ -1056,6 +967,8 @@ class NegotiationEngine:
                 "shared": "обоюдная вина",
                 "holding": "вина холдинга",
                 "city": "вина города",
+                "basic": "базовый ремонт (basic)",
+                "ndt": "технология НДТ (ndt)",
             }
             for demand in state.get("demands", []):
                 if (

@@ -293,7 +293,7 @@ def render_draft_treaty(state: dict, levers_config: list[dict], total_cost: floa
                 lines.append(f"- [НЕ ВКЛЮЧЕНО] {lev['title']} (владелец: {owner})")
         else:
             unit = " мес." if lev.get("type") == "int" else ""
-            lines.append(f"- [УТВЕРЖДЕНО] {lev['title']}: {val}{unit} (владелец: {owner})")
+            lines.append(f"- [УТВЕРЖДЕНО] {lev['title']}: {val}{unit} (владелец: {owner}{cost_info})")
 
     pending_demands = [d for d in state.get("demands", []) if d.get("status") == "pending" and not d.get("withdrawn")]
     if pending_demands:

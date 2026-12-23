@@ -5,9 +5,10 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
 
 from consequences_model import forecast
-from consequences_model.catalog import HORIZON_MONTHS, SUBSYSTEM_LABELS, TIMELINE_MONTHS
+from consequences_model.catalog import HORIZON_MONTHS, TIMELINE_MONTHS
 from economy import spent_on_role_levers_rub
-from negotiation_game.engine import _get_default_settings
+from negotiation_game.defaults import get_default_levers
+from negotiation_game.ovos import assess_procedural_ovos
 from negotiation_game.rules import is_owner
 
 from .questionnaires import MILLION, QUESTIONNAIRES, build_strategy, questionnaire_answers
@@ -25,7 +26,7 @@ Vote = Literal["for", "against", "abstain"]
 SPEECH_PHASES = {"positions", "negotiation", "amendments"}
 MAX_DIALOGUE_MESSAGES = max_dialogue_messages(game_settings()["max_rounds"])
 CONDITIONAL_COMMITMENTS = {"tax_relief", "protest_moratorium"}
-LEVERS = _get_default_settings()["levers"]
+LEVERS = get_default_levers()
 ROLE_LEVERS = {role["player_id"]: [lever for lever in LEVERS if is_owner(lever["owner"], role["player_name"])]
                for role in ROLES}
 
@@ -160,15 +161,8 @@ class ProtocolItem(BaseModel):
 class GameProtocol(BaseModel):
     version: int
     items: list[ProtocolItem]
-
-
-class Indicator(BaseModel):
-    id: str
-    label: str
-    unit: str
-    initial_value: str | int | float | None
-    year_one_value: str | int | float
-    final_value: str | int | float
+    ovos_status: dict | None = Field(default=None, exclude_if=lambda value: value is None)
+    warnings: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 class FinancialLoad(BaseModel):
@@ -185,7 +179,6 @@ class Projection(BaseModel):
     protocol_version: int
     basis: Literal["proposed_protocol", "accepted_protocol", "no_agreement"]
     period_months: int
-    indicators: list[Indicator]
     outcome_title: str
     executed_rub: float
     commissioning_month: int | None
@@ -194,6 +187,11 @@ class Projection(BaseModel):
     model_version: int | None = None
     financial_load: list[FinancialLoad] = Field(default_factory=list)
     report_markdown: str | None = None
+    ovos_review: dict | None = None
+    metrics: dict | None = None
+    kpis: dict[str, dict] | None = None
+    role_fates: dict[str, dict] | None = None
+    public_discussion_protocol: list[dict] | None = None
 
 
 class RoleVote(BaseModel):
@@ -297,9 +295,15 @@ def validate_setup_settings(settings: SetupSettings) -> tuple[dict, list]:
         role_id = role["player_id"]
         values = answers[role_id]
         levers = ROLE_LEVERS[role_id]
-        # Conditional offers remain open until the owner confirms them during negotiation.
-        conditions = {lever["id"]: (values[lever["id"]] if lever["id"] not in CONDITIONAL_COMMITMENTS
-                                    else lever["default"]) for lever in levers}
+        # Conditional offers and autonomous OVOS levers not present in questionnaires start at their defaults.
+        conditions = {
+            lever["id"]: (
+                values[lever["id"]]
+                if lever["id"] in values and lever["id"] not in CONDITIONAL_COMMITMENTS
+                else lever["default"]
+            )
+            for lever in levers
+        }
         roles.append({"role_id": role_id, "answers": values,
                       "conditions": conditions, "pledged_rub": values.get("start_money", 0) * MILLION,
                       "strategy": build_strategy(role_id, values, levers, role["budget_millions"]),
@@ -318,7 +322,23 @@ def make_protocol(state: dict, levers: list[dict]) -> dict:
         owners = [role_id for role_id, name in state["player_ids"].items() if is_owner(lever["owner"], name)]
         items.append({"item_id": lever["id"], "title": lever["title"], "description": lever["description"],
                       "value": value, "responsible_role_ids": owners, "funding": []})
-    return {"version": 1, "items": items}
+    total_cost = float(state.get("total_cost") or 0.0)
+    ovos = assess_procedural_ovos(state, total_cost)
+    return {
+        "version": 1,
+        "items": items,
+        "ovos_status": {
+            "ovos_risk": ovos["ovos_risk"],
+            "ovos_risk_label": ovos["ovos_risk_label"],
+            "health_risk": ovos["health_risk"],
+            "health_risk_label": ovos["health_risk_label"],
+            "repeat_accident_risk_pct": ovos["repeat_accident_risk_pct"],
+            "repeat_accident_label": ovos["repeat_accident_label"],
+            "pdk_breach_risk": ovos["pdk_breach_risk"],
+            "criteria": ovos["criteria"],
+        },
+        "warnings": ovos["warnings"],
+    }
 
 
 def votes(raw: dict) -> dict:
@@ -328,18 +348,36 @@ def votes(raw: dict) -> dict:
             "votes": rows}
 
 
-def projection(raw: dict, version: int, *, basis: str, images: bool) -> dict:
-    prediction = forecast(raw)
-    year_one = prediction["state"]["year_1"]["subsystems"]
-    year_ten = prediction["state"]["year_10"]["subsystems"]
+def projection(
+    raw: dict,
+    version: int,
+    *,
+    basis: str,
+    images: bool,
+    seed: int | None = None,
+    roll_events: bool = True,
+) -> dict:
+    is_final = basis != "proposed_protocol"
+    prediction = forecast(raw, seed=seed, roll_events=(roll_events and is_final))
     outcome = prediction["outcome"]
-    return {"protocol_version": version, "basis": basis, "period_months": HORIZON_MONTHS,
-            "indicators": [{"id": key, "label": label, "unit": "оценка", "initial_value": None,
-                            "year_one_value": year_one[key], "final_value": year_ten[key]}
-                           for key, label in SUBSYSTEM_LABELS.items()],
-            "outcome_title": outcome["name"], "executed_rub": prediction["paid"],
-            "commissioning_month": prediction["commissioning_month"], "herald_text": prediction["herald_text"],
-            "model_version": prediction["model_version"], "financial_load": prediction["financial_load"],
-            "report_markdown": prediction["report"],
-            "image_url": (f"/api/v1/illustrations/{outcome['id']}.png"
-                          if images and illustration(outcome["id"]) else None)}
+    payload = {
+        "protocol_version": version,
+        "basis": basis,
+        "period_months": HORIZON_MONTHS,
+        "outcome_title": outcome["name"],
+        "executed_rub": prediction["paid"],
+        "commissioning_month": prediction["commissioning_month"],
+        "herald_text": prediction["herald_text"],
+        "model_version": prediction["model_version"],
+        "financial_load": prediction["financial_load"],
+        "report_markdown": prediction["report"] if is_final else None,
+        "image_url": (f"/api/v1/illustrations/{outcome['id']}.png"
+                      if images and illustration(outcome["id"]) else None),
+    }
+    if is_final:
+        payload["ovos_review"] = prediction.get("ovos_review")
+        payload["metrics"] = prediction.get("metrics")
+        payload["kpis"] = prediction.get("kpis")
+        payload["role_fates"] = prediction.get("role_fates")
+        payload["public_discussion_protocol"] = prediction.get("public_discussion_protocol")
+    return payload
