@@ -1090,6 +1090,12 @@ class NegotiationEngine:
             "levers": {lev["id"]: lev.get("default") for lev in levers_config},
             "demands": [],
         }
+        if settings_data.get("scenario_id"):
+            state["scenario_id"] = str(settings_data["scenario_id"])
+        if settings_data.get("lever_effect_overrides"):
+            state["lever_effect_overrides"] = copy.deepcopy(settings_data["lever_effect_overrides"])
+        if settings_data.get("consequences_overrides"):
+            state["consequences_overrides"] = copy.deepcopy(settings_data["consequences_overrides"])
         sync_player_budgets(state, total_cost)
         for role in getattr(self, "initial_roles", []):
             name = names_by_id[role["role_id"]]

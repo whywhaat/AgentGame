@@ -11,8 +11,9 @@ from .catalog import (CONDITION_DEFAULTS, CONDITIONS, GAME_VOTES, GUILT, GUILT_L
 from .config import execution_config, timeline_months
 
 
-def meets_funding_threshold(paid: float, total: float) -> bool:
-    return paid / total >= float(execution_config()["min_coverage_to_build"])
+def meets_funding_threshold(paid: float, total: float, *, config: dict[str, Any] | None = None) -> bool:
+    exec_cfg = config["execution"] if config is not None else execution_config()
+    return paid / total >= float(exec_cfg["min_coverage_to_build"])
 
 
 @dataclass(frozen=True)

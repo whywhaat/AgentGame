@@ -54,9 +54,15 @@ from .config import (
 )
 
 
-def _lever_delta_mln(lever_id: str, value: Any, role_id: str) -> float:
+def _lever_delta_mln(
+    lever_id: str,
+    value: Any,
+    role_id: str,
+    *,
+    lever_overrides: dict[str, Any] | None = None,
+) -> float:
     """Денежный эффект рычага для роли в млн ₽ из единого конфига экономики."""
-    return float(lever_effects_for_value(lever_id, value).get(role_id, 0))
+    return float(lever_effects_for_value(lever_id, value, lever_overrides=lever_overrides).get(role_id, 0))
 
 
 def derive_seed(
@@ -80,6 +86,7 @@ def evaluate_ovos_challenge(
     promised_months: int,
     acting: set[str],
     support: dict[str, bool],
+    config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """3.3.1. Проверяет три независимых триггера оспаривания ОВОС."""
     triggers: list[dict[str, Any]] = []
@@ -93,7 +100,7 @@ def evaluate_ovos_challenge(
             "triggers": triggers,
         }
 
-    cfg = ovos_config()["challenge_triggers"]
+    cfg = (config["ovos"] if config is not None else ovos_config())["challenge_triggers"]
     open_sensors = SENSORS in acting
     public_oversight = PUBLIC_OVERSIGHT in acting
     is_basic = TECHNOLOGY not in acting
@@ -143,6 +150,7 @@ def evaluate_pdk_breach(
     acting: set[str],
     paid_rub: float,
     total_cost_rub: float,
+    config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """3.3.3. Проверяет срыв контрольных точек ПДК (6 и 12 мес.)."""
     if not accepted or PDK_PLAN not in acting:
@@ -154,7 +162,7 @@ def evaluate_pdk_breach(
             "fine_rub": 0,
         }
 
-    cfg = ovos_config()["pdk_breach"]
+    cfg = (config["ovos"] if config is not None else ovos_config())["pdk_breach"]
     min_coverage = float(cfg["min_coverage"])
     coverage = (paid_rub / total_cost_rub) if total_cost_rub > 0 else 1.0
 
@@ -190,6 +198,7 @@ def evaluate_repeat_accident(
     commissioning_month: int | None,
     seed: int,
     roll_events: bool,
+    config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """3.3.2. Рассчитывает вероятность повторной аварии и (при roll_events=True) разыгрывает её."""
     if commissioning_month is None:
@@ -203,7 +212,7 @@ def evaluate_repeat_accident(
             "fine_rub": 0,
         }
 
-    ovos_cfg = ovos_config()
+    ovos_cfg = config["ovos"] if config is not None else ovos_config()
     risks = ovos_cfg["repeat_accident_risk_pct"]
     has_ndt = TECHNOLOGY in acting
     has_sensors = SENSORS in acting
@@ -246,11 +255,12 @@ def compute_health(
     commissioning_month: int | None,
     pdk_breached: bool = False,
     repeat_accident_occurred: bool = False,
+    config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """3.1. Заболеваемость, смертность и медико-экономический ущерб за горизонт 10 лет."""
-    cfg = health_config()
-    horizon = horizon_months()
-    water_limit = water_max_months()
+    cfg = config["health"] if config is not None else health_config()
+    horizon = int(config["horizon_months"]) if config is not None else horizon_months()
+    water_limit = int(config["water_max_months"]) if config is not None else water_max_months()
 
     build_months = commissioning_month if commissioning_month is not None else horizon
     post_months = max(0, horizon - build_months) if commissioning_month is not None else 0
@@ -307,11 +317,12 @@ def compute_migration_and_capital(
     acting: set[str],
     support: dict[str, bool],
     commissioning_month: int | None,
+    config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """3.2. Чистая миграция населения и изменение капитализации города N за 10 лет."""
-    cfg = migration_config()
-    horizon = horizon_months()
-    water_limit = water_max_months()
+    cfg = config["migration"] if config is not None else migration_config()
+    horizon = int(config["horizon_months"]) if config is not None else horizon_months()
+    water_limit = int(config["water_max_months"]) if config is not None else water_max_months()
 
     build_months = commissioning_month if commissioning_month is not None else horizon
     has_ndt = TECHNOLOGY in acting
@@ -395,9 +406,10 @@ def compute_esg(
     guilt: str | None,
     ovos_challenge_level: str,
     lost_health: int,
+    config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """3.4.1. ESG-капитализация Холдинга в млн ₽."""
-    cfg = esg_config()
+    cfg = config["esg_mln"] if config is not None else esg_config()
     has_ndt = TECHNOLOGY in acting
     has_sensors = SENSORS in acting
     has_oversight = PUBLIC_OVERSIGHT in acting
@@ -439,9 +451,10 @@ def compute_political_statuses(
     ovos_challenge_level: str,
     pdk_breached: bool,
     lost_health: int,
+    config: dict[str, Any] | None = None,
 ) -> dict[str, str]:
     """3.4.2. Политический статус мэра (ADM) и губернатора (REG) на горизонте 10 лет."""
-    cfg = political_config()
+    cfg = config["political"] if config is not None else political_config()
     has_water = WATER in acting
     has_tariffs = TARIFFS in acting
     has_ndt = TECHNOLOGY in acting
@@ -501,10 +514,13 @@ def compute_kpis(
     pdk_breach: dict[str, Any],
     repeat_accident: dict[str, Any],
     esg: dict[str, Any],
+    config: dict[str, Any] | None = None,
+    lever_overrides: dict[str, Any] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """4. Личные денежные KPI всех 5 ролей за 10 лет (млн ₽) с разбивкой по слагаемым."""
-    cfg = kpi_config()
-    horizon = horizon_months()
+    cfg = config["kpi_mln"] if config is not None else kpi_config()
+    ovos_cfg = config["ovos"] if config is not None else ovos_config()
+    horizon = int(config["horizon_months"]) if config is not None else horizon_months()
     budgets = budgets_rub or {}
 
     build_months = commissioning_month if commissioning_month is not None else horizon
@@ -553,12 +569,12 @@ def compute_kpis(
 
     hld_items = [
         ("Операционная прибыль за 10 лет", hld_profit),
-        ("Налоговые льготы", _lever_delta_mln(TAX_RELIEF, True, HOLDING) if has_tax_relief else 0.0),
+        ("Налоговые льготы", _lever_delta_mln(TAX_RELIEF, True, HOLDING, lever_overrides=lever_overrides) if has_tax_relief else 0.0),
         ("ESG-капитализация", float(esg["esg_delta_mln"])),
         ("Взнос в смету", -_paid_mln(HOLDING)),
-        ("Прямые затраты: НДТ", _lever_delta_mln(TECHNOLOGY, TECHNOLOGY_NDT, HOLDING) if has_ndt else 0.0),
-        ("Прямые затраты: приёмка ОВОС", _lever_delta_mln(PUBLIC_OVERSIGHT, True, HOLDING) if has_oversight else 0.0),
-        ("Прямые затраты: план ПДК", _lever_delta_mln(PDK_PLAN, True, HOLDING) if has_pdk else 0.0),
+        ("Прямые затраты: НДТ", _lever_delta_mln(TECHNOLOGY, TECHNOLOGY_NDT, HOLDING, lever_overrides=lever_overrides) if has_ndt else 0.0),
+        ("Прямые затраты: приёмка ОВОС", _lever_delta_mln(PUBLIC_OVERSIGHT, True, HOLDING, lever_overrides=lever_overrides) if has_oversight else 0.0),
+        ("Прямые затраты: план ПДК", _lever_delta_mln(PDK_PLAN, True, HOLDING, lever_overrides=lever_overrides) if has_pdk else 0.0),
         ("Штрафы ОВОС", -float(ovos_challenge["fine_mln"])),
         ("Штраф за срыв ПДК", -float(pdk_breach["fine_mln"])),
         ("Штраф за повторную аварию", -float(repeat_accident["fine_mln"])),
@@ -572,8 +588,8 @@ def compute_kpis(
         ("Экономия на ЧС после ввода очистных", float(adm_cfg["commissioning_savings"]) if commissioning_month is not None else 0.0),
         ("Изменение капитализации города", city_cap_mln),
         ("Взнос в смету", -_paid_mln(ADMIN)),
-        ("Подвоз питьевой воды", _lever_delta_mln(WATER, True, ADMIN) if has_water else 0.0),
-        ("Заморозка тарифов ЖКХ", _lever_delta_mln(TARIFFS, True, ADMIN) if has_tariffs else 0.0),
+        ("Подвоз питьевой воды", _lever_delta_mln(WATER, True, ADMIN, lever_overrides=lever_overrides) if has_water else 0.0),
+        ("Заморозка тарифов ЖКХ", _lever_delta_mln(TARIFFS, True, ADMIN, lever_overrides=lever_overrides) if has_tariffs else 0.0),
         ("Признание вины за городом", -float(adm_cfg["guilt_fine"]) if (accepted and guilt == GUILT_ON_CITY) else 0.0),
         ("Доля ущерба здоровью", -health_damage_mln * float(adm_cfg["health_damage_share"])),
     ]
@@ -595,8 +611,8 @@ def compute_kpis(
         ("Стартовый резерв", _budget_mln(REGION)),
         ("Налоговые поступления за 10 лет", reg_taxes),
         ("Взнос в смету", -_paid_mln(REGION)),
-        ("Налоговые льготы холдингу", _lever_delta_mln(TAX_RELIEF, True, REGION) if has_tax_relief else 0.0),
-        ("Инспекционный контроль ПДК", _lever_delta_mln(PDK_PLAN, True, REGION) if has_pdk else 0.0),
+        ("Налоговые льготы холдингу", _lever_delta_mln(TAX_RELIEF, True, REGION, lever_overrides=lever_overrides) if has_tax_relief else 0.0),
+        ("Инспекционный контроль ПДК", _lever_delta_mln(PDK_PLAN, True, REGION, lever_overrides=lever_overrides) if has_pdk else 0.0),
         ("Доля ущерба здоровью", -health_damage_mln * float(reg_cfg["health_damage_share"])),
     ]
 
@@ -611,7 +627,7 @@ def compute_kpis(
 
     # NGO — Эко-НКО
     ngo_cfg = cfg[NGO]
-    min_risk = int(ovos_config()["repeat_accident_risk_pct"]["ndt_full_control"])
+    min_risk = int(ovos_cfg["repeat_accident_risk_pct"]["ndt_full_control"])
     prevented_damage = max(0.0, float(ngo_cfg["baseline_health_damage"]) - health_damage_mln)
     ngo_items = [
         ("Предотвращённый ущерб здоровью", prevented_damage),
@@ -748,9 +764,11 @@ def evaluate_v6_metrics(
     budgets_rub: dict[str, float] | None = None,
     seed: int | None = None,
     roll_events: bool = True,
+    config: dict[str, Any] | None = None,
+    lever_overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Единый расчёт всех метрик v6 без подключения к текущему игровому forecast()."""
-    horizon = horizon_months()
+    """Единый расчёт всех метрик v6."""
+    horizon = int(config["horizon_months"]) if config is not None else horizon_months()
     effective_acting = set(acting)
 
     pdk_breach = evaluate_pdk_breach(
@@ -758,6 +776,7 @@ def evaluate_v6_metrics(
         acting=effective_acting,
         paid_rub=paid_rub,
         total_cost_rub=total_cost_rub,
+        config=config,
     )
     for annulled_id in pdk_breach["annulled"]:
         effective_acting.discard(annulled_id)
@@ -767,6 +786,7 @@ def evaluate_v6_metrics(
         promised_months=promised_months,
         acting=effective_acting,
         support=support,
+        config=config,
     )
     if base_commissioning_month is None:
         commissioning_month = None
@@ -790,18 +810,21 @@ def evaluate_v6_metrics(
         commissioning_month=commissioning_month,
         seed=resolved_seed,
         roll_events=roll_events,
+        config=config,
     )
     health = compute_health(
         acting=effective_acting,
         commissioning_month=commissioning_month,
         pdk_breached=pdk_breach["breached"],
         repeat_accident_occurred=repeat_accident["occurred"],
+        config=config,
     )
     migration = compute_migration_and_capital(
         outcome_id=outcome_id,
         acting=effective_acting,
         support=support,
         commissioning_month=commissioning_month,
+        config=config,
     )
     esg = compute_esg(
         accepted=accepted,
@@ -809,6 +832,7 @@ def evaluate_v6_metrics(
         guilt=guilt,
         ovos_challenge_level=ovos_challenge["level"],
         lost_health=health["lost_health"],
+        config=config,
     )
     political = compute_political_statuses(
         accepted=accepted,
@@ -820,6 +844,7 @@ def evaluate_v6_metrics(
         ovos_challenge_level=ovos_challenge["level"],
         pdk_breached=pdk_breach["breached"],
         lost_health=health["lost_health"],
+        config=config,
     )
     kpis = compute_kpis(
         accepted=accepted,
@@ -834,6 +859,8 @@ def evaluate_v6_metrics(
         pdk_breach=pdk_breach,
         repeat_accident=repeat_accident,
         esg=esg,
+        config=config,
+        lever_overrides=lever_overrides,
     )
     public_discussion_protocol = build_public_discussion_protocol(
         accepted=accepted,

@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from consequences_model.catalog import PDK_PLAN, PLANT_MODE, PUBLIC_OVERSIGHT, SENSORS, TECHNOLOGY, WATER
-from consequences_model.config import ovos_config
+from consequences_model.config import merge_model_config, ovos_config
 from consequences_model.metrics import evaluate_repeat_accident
 
 from .rules import project_funding
@@ -38,7 +38,10 @@ def assess_procedural_ovos(state: dict[str, Any], total_cost: float) -> dict[str
 
     collected, deficit = project_funding(state, total_cost)
     coverage = (collected / total_cost) if total_cost > 0 else 1.0
-    pdk_min_coverage = float(ovos_config()["pdk_breach"]["min_coverage"])
+    consequences_overrides = state.get("consequences_overrides")
+    model_cfg = merge_model_config(consequences_overrides) if consequences_overrides else None
+    ovos_cfg = model_cfg["ovos"] if model_cfg is not None else ovos_config()
+    pdk_min_coverage = float(ovos_cfg["pdk_breach"]["min_coverage"])
 
     # Активные меры для оценки вероятности повторной аварии (без броска RNG).
     active_levers: set[str] = set()
@@ -60,6 +63,7 @@ def assess_procedural_ovos(state: dict[str, Any], total_cost: float) -> dict[str
         commissioning_month=timeline,
         seed=0,
         roll_events=False,
+        config=model_cfg,
     )
 
     criteria = [

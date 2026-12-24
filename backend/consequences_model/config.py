@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -14,6 +15,25 @@ CONFIG_PATH = Path(__file__).with_name("config.json")
 def load_model_config() -> dict[str, Any]:
     """Загружает параметры модели последствий из config.json."""
     return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+
+
+def _deep_merge(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
+    """Рекурсивно объединяет словари, не изменяя исходные объекты."""
+    merged = deepcopy(base)
+    for key, value in overrides.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _deep_merge(merged[key], value)
+        else:
+            merged[key] = deepcopy(value)
+    return merged
+
+
+def merge_model_config(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Возвращает копию config.json с наложенными переопределениями сценария (кэш не мутируется)."""
+    base = load_model_config()
+    if not overrides:
+        return deepcopy(base)
+    return _deep_merge(base, overrides)
 
 
 def active_model_version() -> int:

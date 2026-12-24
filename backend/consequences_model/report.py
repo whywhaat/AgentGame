@@ -65,8 +65,10 @@ def cost_split(result: dict[str, Any]) -> str:
 
 def render_report(result: dict[str, Any]) -> str:
     outcome, protocol, execution = result["outcome"], result["protocol"], result["execution"]
-    lines = ["# Модель последствий: город N через 10 лет", "",
-             f"**Исход: «{outcome['name']}».** {outcome['description']}", "",
+    lines = ["# Модель последствий: город N через 10 лет", ""]
+    if result.get("scenario_title"):
+        lines += [f"**Сценарий:** «{result['scenario_title']}»", ""]
+    lines += [f"**Исход: «{outcome['name']}».** {outcome['description']}", "",
              f"Почему: {outcome['rule']}.", "",
              "## Кто что сделал", "",
              "| Роль | Голос | Взнос | Исполнение взноса |", "| --- | --- | --- | --- |"]
@@ -122,13 +124,29 @@ def render_report(result: dict[str, Any]) -> str:
             else:
                 lines.append(f"- **Повторная авария:** риск {acc['risk_pct']}% ({acc['label']}).")
 
-        lines += ["", "## Личные KPI сторон (10 лет)", "",
-                  "| Роль | Итоговый KPI | Потеряли здоровье | Умерли |",
-                  "| --- | --- | --- | --- |"]
-        for role, label in ROLE_LABELS.items():
-            kpi = result["kpis"][role]
-            lines.append(f"| {label} | {mln(kpi['total_rub'])} | "
-                         f"{kpi['lost_health']:,} | {kpi['deaths']:,} |".replace(",", " "))
+        has_scenario_delta = any(
+            result["kpis"][role].get("scenario_delta_mln") for role in ROLE_LABELS
+        )
+        if has_scenario_delta:
+            lines += ["", "## Личные KPI сторон (10 лет)", "",
+                      "| Роль | Итоговый KPI | Эффект сценария | Потеряли здоровье | Умерли |",
+                      "| --- | --- | --- | --- | --- |"]
+            for role, label in ROLE_LABELS.items():
+                kpi = result["kpis"][role]
+                s_delta = float(kpi.get("scenario_delta_mln") or 0.0)
+                s_text = f"{s_delta:+.1f} млн ₽".replace(".", ",") if s_delta else "—"
+                lost = f"{kpi['lost_health']:,}".replace(",", " ")
+                dead = f"{kpi['deaths']:,}".replace(",", " ")
+                lines.append(f"| {label} | {mln(kpi['total_rub'])} | {s_text} | {lost} | {dead} |")
+        else:
+            lines += ["", "## Личные KPI сторон (10 лет)", "",
+                      "| Роль | Итоговый KPI | Потеряли здоровье | Умерли |",
+                      "| --- | --- | --- | --- |"]
+            for role, label in ROLE_LABELS.items():
+                kpi = result["kpis"][role]
+                lost = f"{kpi['lost_health']:,}".replace(",", " ")
+                dead = f"{kpi['deaths']:,}".replace(",", " ")
+                lines.append(f"| {label} | {mln(kpi['total_rub'])} | {lost} | {dead} |")
 
     if result.get("role_fates"):
         lines += ["", "## Судьбы участников (10 лет)", ""]

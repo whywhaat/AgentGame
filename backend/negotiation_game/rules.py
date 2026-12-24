@@ -56,12 +56,13 @@ def sync_player_budgets(
     """Пересчитывает динамические бюджеты всех игроков от state['levers'] и откатывает превышения у других ролей."""
     id_by_name = {name: role_id for role_id, name in state.get("player_ids", {}).items()}
     levers = state.get("levers", {})
+    lever_overrides = state.get("lever_effect_overrides")
     adjustments: list[dict] = []
 
     for name, p_state in state.get("players", {}).items():
         role_id = id_by_name.get(name, name)
         base_budget = float(p_state.get("max_budget") or 0.0)
-        bd = role_budget_breakdown(role_id, base_budget, levers)
+        bd = role_budget_breakdown(role_id, base_budget, levers, lever_overrides=lever_overrides)
         if old_breakdowns and name in old_breakdowns:
             old_delta = float(old_breakdowns[name]["delta"])
             if bd["raw_effective"] < -1e-6 and bd["delta"] < old_delta - 1e-6:
@@ -138,11 +139,13 @@ def prepare_player_turn(answer: PlayerTurn, speaker: str, state: dict,
     applied = []
     conditions = {lev["id"]: lev for lev in levers_config}
     id_by_name = {name: role_id for role_id, name in candidate.get("player_ids", {}).items()}
+    lever_overrides = candidate.get("lever_effect_overrides")
     old_breakdowns = {
         name: role_budget_breakdown(
             id_by_name.get(name, name),
             float(p_state.get("max_budget") or 0.0),
             candidate.get("levers", {}),
+            lever_overrides=lever_overrides,
         )
         for name, p_state in candidate.get("players", {}).items()
     }

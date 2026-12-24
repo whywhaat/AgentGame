@@ -56,7 +56,12 @@ def execution_rules(protocol: Protocol, facts: dict[str, Any]) -> list[dict[str,
     return rules
 
 
-def money_rules(protocol: Protocol, facts: dict[str, Any]) -> list[dict[str, str]]:
+def money_rules(
+    protocol: Protocol,
+    facts: dict[str, Any],
+    *,
+    config: dict[str, Any] | None = None,
+) -> list[dict[str, str]]:
     paid, total = facts["paid"], protocol.total_cost
     covered = f"По модели внесено {millions(paid)} из {millions(total)} млн ₽"
     if not protocol.accepted:
@@ -66,8 +71,9 @@ def money_rules(protocol: Protocol, facts: dict[str, Any]) -> list[dict[str, str
             f"{months:+d} — {reason}" for months, reason in facts["delays"]
         ]
         text = f"{covered} → очистные введены на {facts['month']}-м месяце: " + ", ".join(delays) + "."
-    elif not meets_funding_threshold(paid, total):
-        min_coverage = float(execution_config()["min_coverage_to_build"])
+    elif not meets_funding_threshold(paid, total, config=config):
+        exec_cfg = config["execution"] if config is not None else execution_config()
+        min_coverage = float(exec_cfg["min_coverage_to_build"])
         text = f"{covered}, меньше {min_coverage:.0%} → очистные не введены за 10 лет."
     elif facts["reconstruction"] == NONE:
         text = f"{covered}. Реконструкция не выполняется, поэтому очистные не введены."
@@ -76,8 +82,9 @@ def money_rules(protocol: Protocol, facts: dict[str, Any]) -> list[dict[str, str
         text = f"{covered}. Расчётный ввод на {month}-м месяце выходит за десятилетний горизонт."
     rules = [rule("Деньги и сроки", text, SOURCE_FORMALIZATION)]
     if facts["late_water_gap"]:
+        w_max = int(config["water_max_months"]) if config is not None else water_max_months()
         if WATER in facts["acting"]:
-            text = f"Подвоз действовал до {water_max_months()}-го месяца, очистные ввели на {facts['month']}-м месяце."
+            text = f"Подвоз действовал до {w_max}-го месяца, очистные ввели на {facts['month']}-м месяце."
         else:
             text = "На время задержки ввода очистных подвоз воды не был обеспечен полностью."
         rules.append(rule("Временные меры", text, SOURCE_FORMALIZATION))
@@ -107,8 +114,9 @@ def fired_rules(
     outcome: dict[str, str],
     *,
     repeat_accident: dict[str, Any] | None = None,
+    config: dict[str, Any] | None = None,
 ) -> list[dict[str, str]]:
-    rules = execution_rules(protocol, facts) + money_rules(protocol, facts)
+    rules = execution_rules(protocol, facts) + money_rules(protocol, facts, config=config)
     if repeat_accident and repeat_accident.get("rolled") and repeat_accident.get("occurred"):
         rules.append(rule(
             "Повторная авария",
