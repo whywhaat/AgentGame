@@ -35,6 +35,7 @@ WORKDIR /app/backend
 COPY --from=dependencies /opt/venv /opt/venv
 COPY backend/consequences_model ./consequences_model
 COPY backend/economy ./economy
+COPY backend/scenarios ./scenarios
 COPY backend/negotiation_game ./negotiation_game
 COPY backend/web_backend ./web_backend
 COPY backend/assets ./assets

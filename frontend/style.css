@@ -642,6 +642,130 @@ a {
 }
 
 /* ==========================================================================
+   ЭКРАН 1Б: SCENARIOS (Выбор сценария) & БРИФИНГ РОЛИ
+   ========================================================================== */
+.scenario-tagline {
+  margin-top: 8px;
+  font-size: var(--text-body);
+  line-height: 22px;
+  color: var(--muted);
+  max-width: 68ch;
+}
+
+.scenario-story {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 28px;
+}
+
+.scenario-dilemma {
+  padding-left: 14px;
+  border-left: 2px solid var(--ink);
+  color: #222222;
+}
+
+.scenario-facts {
+  padding-bottom: 40px;
+}
+
+.scenario-facts h3 {
+  margin-top: 22px;
+}
+
+.scenario-link {
+  width: 100%;
+  justify-content: space-between;
+  color: var(--muted);
+}
+
+.scenario-link.active,
+.scenario-link[aria-current="true"] {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.scenario-link:hover:not(:disabled) {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.scenario-link-diff {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  font-weight: 400;
+  flex: none;
+}
+
+.role-briefing {
+  margin-bottom: 28px;
+  padding: 18px 20px;
+  border-left: 2px solid var(--ink);
+  background: var(--surface-alt);
+  display: grid;
+  gap: 10px;
+  animation: viewEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.role-briefing-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px 16px;
+}
+
+.role-briefing-meta {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.role-briefing-switch {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: var(--muted);
+}
+
+.role-briefing-switch:hover {
+  color: var(--ink);
+}
+
+.role-briefing-goal {
+  font-size: var(--text-section);
+  font-weight: 700;
+  line-height: 24px;
+  color: var(--ink);
+}
+
+.role-briefing-hook {
+  font-size: var(--text-body);
+  line-height: 22px;
+  color: #222222;
+}
+
+.role-briefing-kpi {
+  font-size: var(--text-body);
+  line-height: 22px;
+  font-weight: 700;
+  color: var(--ink);
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.role-briefing-focus {
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--muted);
+}
+
+/* ==========================================================================
    ЭКРАН 2: INSTRUCTION (Инструкция)
    ========================================================================== */
 .video-container {

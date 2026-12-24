@@ -13,10 +13,23 @@
   };
   const voteLabels = { for: 'За', against: 'Против', abstain: 'Воздержался' };
   const fundingLabels = {
-    start_money: 'Первое предложение по взносу',
-    comfort_money: 'Желаемый взнос',
-    max_money: 'Потолок взноса',
+    max_money: 'Потолок взноса в смету',
   };
+  const roleDisplayOrder = [
+    'city_administration',
+    'industrial_holding',
+    'regional_government',
+    'city_residents',
+    'environmental_ngo',
+  ];
+  const roleDefaultNames = {
+    city_administration: 'Администрация',
+    industrial_holding: 'Промкомплекс',
+    regional_government: 'Регион',
+    city_residents: 'Жители',
+    environmental_ngo: 'Эко-НКО',
+  };
+  const selectedScenarioKey = 'city_n_selected_scenario';
   const formatNumber = new Intl.NumberFormat('ru-RU');
   const savedGame = 'city_n_game_id';
   const draftKey = (id) => `city_n_draft_${id}`;
@@ -235,6 +248,9 @@
       this.accountEnabled = accountEnabled;
       this.game = null;
       this.draft = null;
+      this.scenariosCatalog = null;
+      this.scenariosPromise = null;
+      this.selectedScenarioId = null;
       this.cursor = 0;
       this.messages = new Map();
       this.rounds = new Map();
@@ -298,12 +314,14 @@
       };
       $('analysis-role').onchange = () => this.resumeAnalysis();
       $('open-assistant').onclick = () => { window.location.hash = 'assistant'; };
+      $('play-scenario-btn').onclick = () => void this.playSelectedScenario();
       $('finish-game').onclick = () => {
         this.clear();
         this.navigate('start');
       };
       this.bindAutoHideScrollbars();
       this.initStartSlideshow();
+      void this.loadScenarios().catch(() => {});
       void this.restore();
     }
 
@@ -448,6 +466,154 @@
       }
     }
 
+    async loadScenarios() {
+      if (this.scenariosCatalog) return this.scenariosCatalog;
+      if (!this.scenariosPromise) {
+        this.scenariosPromise = fetch('/api/v1/scenarios', { cache: 'no-store' })
+          .then(async (response) => {
+            const payload = await response.json().catch(() => null);
+            if (!response.ok || !payload?.scenarios?.length) {
+              throw new Error(payload?.message || 'Не удалось загрузить список сценариев.');
+            }
+            this.scenariosCatalog = payload;
+            return payload;
+          })
+          .finally(() => {
+            this.scenariosPromise = null;
+          });
+      }
+      return this.scenariosPromise;
+    }
+
+    scenarioCard(scenarioId) {
+      return this.scenariosCatalog?.scenarios?.find((item) => item.id === scenarioId) || null;
+    }
+
+    preferredScenarioId() {
+      const ids = new Set((this.scenariosCatalog?.scenarios || []).map((item) => item.id));
+      const stored = localStorage.getItem(selectedScenarioKey);
+      if (stored && (!ids.size || ids.has(stored))) return stored;
+      const fromGame = this.draft?.scenarioId || this.game?.settings?.scenario_id || this.game?.scenario?.scenario_id;
+      if (fromGame && (!ids.size || ids.has(fromGame))) return fromGame;
+      return this.scenariosCatalog?.default_scenario || 'boiling_point';
+    }
+
+    async openScenariosScreen() {
+      this.screen('scenarios');
+      this.notice('scenario-load-error');
+      try {
+        await this.loadScenarios();
+        if (!this.selectedScenarioId || !this.scenarioCard(this.selectedScenarioId)) {
+          this.selectedScenarioId = this.preferredScenarioId();
+        }
+        this.renderScenarios();
+      } catch (error) {
+        this.notice('scenario-load-error', error.message || 'Не удалось загрузить сценарии.');
+      }
+    }
+
+    selectScenario(scenarioId) {
+      if (!this.scenarioCard(scenarioId)) return;
+      this.selectedScenarioId = scenarioId;
+      localStorage.setItem(selectedScenarioKey, scenarioId);
+      if (this.game?.status === 'draft' && this.draft) {
+        this.draft.scenarioId = scenarioId;
+        this.syncSettingsToScenario();
+        this.saveDraft();
+      }
+      this.renderScenarios();
+      $('main-info-col').scrollTop = 0;
+    }
+
+    renderScenarios() {
+      const catalog = this.scenariosCatalog;
+      if (!catalog?.scenarios?.length) return;
+      const nav = $('scenarios-nav');
+      nav.replaceChildren();
+      const activeId = this.selectedScenarioId || catalog.default_scenario;
+      for (const card of catalog.scenarios) {
+        const li = element('li');
+        const btn = element('button', null, 'menu-btn role-link scenario-link');
+        btn.type = 'button';
+        btn.dataset.scenarioId = card.id;
+        const active = card.id === activeId;
+        if (active) btn.setAttribute('aria-current', 'true');
+        btn.classList.toggle('active', active);
+        btn.append(
+          element('span', card.title),
+          element('span', card.difficulty_label, 'scenario-link-diff'),
+        );
+        btn.onclick = () => this.selectScenario(card.id);
+        li.append(btn);
+        nav.append(li);
+      }
+
+      const card = this.scenarioCard(activeId) || catalog.scenarios[0];
+      if (!card) return;
+      const photo = $('scenario-photo');
+      photo.src = `assets/scenarios/${encodeURIComponent(card.id)}.jpg`;
+      photo.alt = card.title;
+      $('scenario-meta').textContent = `${card.difficulty_label} · Смета ${formatNumber.format(card.project_cost_millions)} млн ₽ · Резервы ${formatNumber.format(card.total_reserves_millions)} млн ₽`;
+      $('scenario-title').textContent = card.title;
+      $('scenario-tagline').textContent = card.tagline;
+      $('scenario-prologue').textContent = card.prologue_ui;
+      $('scenario-dilemma').textContent = card.dilemma_ui;
+
+      const numbers = $('scenario-numbers');
+      numbers.replaceChildren();
+      const addRow = (dt, dd) => {
+        const row = element('div');
+        row.append(element('dt', dt), element('dd', dd));
+        numbers.append(row);
+      };
+      addRow('Смета реконструкции', `${formatNumber.format(card.project_cost_millions)} млн ₽`);
+      addRow('Суммарные резервы сторон', `${formatNumber.format(card.total_reserves_millions)} млн ₽`);
+      for (const roleId of roleDisplayOrder) {
+        const budget = card.budgets_millions?.[roleId];
+        if (budget === undefined) continue;
+        const name = this.game?.scenario?.roles?.find((r) => r.id === roleId)?.name || roleDefaultNames[roleId];
+        addRow(`Резерв: ${name}`, `${formatNumber.format(budget)} млн ₽`);
+      }
+
+      const condWrap = $('scenario-conditions-wrap');
+      const condList = $('scenario-conditions');
+      condList.replaceChildren();
+      const conds = card.aggravating_conditions_ui || [];
+      condWrap.hidden = !conds.length;
+      for (const text of conds) condList.append(element('li', text));
+    }
+
+    async playSelectedScenario() {
+      const btn = $('play-scenario-btn');
+      await this.act(async () => {
+        btn.setAttribute('aria-busy', 'true');
+        btn.disabled = true;
+        try {
+          if (!this.scenariosCatalog) await this.loadScenarios();
+          const chosenId = this.selectedScenarioId || this.preferredScenarioId();
+          localStorage.setItem(selectedScenarioKey, chosenId);
+          if (this.game && this.game.status === 'draft') {
+            this.draft.scenarioId = chosenId;
+            this.syncSettingsToScenario();
+            this.saveDraft();
+            this.navigate('settings');
+            return;
+          }
+          if (this.game) this.clear();
+          const key = sessionStorage.getItem(createKey) || requestKey();
+          sessionStorage.setItem(createKey, key);
+          const snapshot = await api('', 'POST', undefined, key);
+          sessionStorage.removeItem(createKey);
+          this.selectedScenarioId = chosenId;
+          this.apply(snapshot, true);
+          this.navigate('settings');
+        } finally {
+          btn.disabled = false;
+          btn.removeAttribute('aria-busy');
+        }
+      });
+    }
+
     clear(keepDraft = false) {
       clearTimeout(this.pollTimer);
       this.finishSpeechReveal();
@@ -461,7 +627,7 @@
       }
       sessionStorage.removeItem(savedGame);
       if (localStorage.getItem(savedGame) === id) localStorage.removeItem(savedGame);
-      this.game = this.draft = null;
+      this.game = this.draft = this.calibratedRoleSchema = null;
       this.pollRefresh = false;
       this.cursor = 0;
       this.messages.clear();
@@ -517,6 +683,8 @@
       const location = window.location.hash.slice(1);
       if (location === 'instruction' || location === 'start') {
         this.screen(location);
+      } else if (location === 'scenarios' && (!this.game || this.game.status === 'draft')) {
+        void this.openScenariosScreen();
       } else if (this.game) {
         const stage = this.gameScreen();
         if (location === 'assistant' && this.game.status === 'completed') this.screen('assistant');
@@ -585,7 +753,7 @@
       if (name === 'instruction') video.play().catch(() => {});
       else video.pause();
 
-      const stage = this.game ? this.gameScreen() : 'settings';
+      const stage = this.game ? this.gameScreen() : 'scenarios';
       if (name === 'start') {
         const link = $('start-link');
         link.href = `#${stage}`;
@@ -640,21 +808,98 @@
 
     initSettings() {
       const settings = this.game.settings;
-      this.questionnaires = this.game.scenario.questionnaires;
       const stored = localStorage.getItem(draftKey(this.game.game_id));
       let savedDraft;
       try { savedDraft = JSON.parse(stored); } catch (_) { savedDraft = null; }
       this.notice('setup-mode');
       const automatic = settings.setup_mode === 'automatic';
-      this.draft = savedDraft?.answers ? savedDraft : {
+      const scenarioId = savedDraft?.scenarioId
+        || this.selectedScenarioId
+        || settings.scenario_id
+        || this.game.scenario.scenario_id
+        || localStorage.getItem(selectedScenarioKey)
+        || 'boiling_point';
+      this.selectedScenarioId = scenarioId;
+      this.draft = savedDraft?.answers ? { ...savedDraft, scenarioId } : {
         mode: automatic ? 'automatic' : 'manual',
         usedDefaults: automatic,
+        scenarioId,
         answers: Object.fromEntries(this.roles.map(({ id }) => [
           id, settings.roles.find((role) => role.role_id === id)?.answers || {},
         ])),
       };
+      this.syncSettingsToScenario();
+      if (!this.scenariosCatalog) {
+        void this.loadScenarios().then(() => {
+          if (this.game?.status === 'draft' && this.draft) {
+            this.syncSettingsToScenario();
+            if (this.selectedRole) this.selectRole(this.selectedRole);
+          }
+        }).catch(() => {});
+      }
       const selected = this.roles.find(({ id }) => this.draft.selectedRole === id);
       this.selectRole(selected?.id || this.roles[0].id);
+    }
+
+    syncSettingsToScenario() {
+      const baseQ = structuredClone(this.game.scenario.questionnaires);
+      const baseSchema = structuredClone(this.game.scenario.role_settings_schema || {});
+      const scenarioId = this.draft?.scenarioId || this.game.scenario.scenario_id;
+      const card = this.scenarioCard(scenarioId);
+      if (card?.budgets_millions) {
+        for (const roleId of Object.keys(baseQ)) {
+          const budget = card.budgets_millions[roleId];
+          if (budget === undefined) continue;
+          if (baseSchema[roleId]) baseSchema[roleId].pledged_rub_max = budget * 1_000_000;
+          const capField = baseQ[roleId]?.fields?.find((f) => f.id === 'max_money');
+          if (capField?.number_range) {
+            capField.number_range.maximum = budget;
+            capField.label = `Потолок собственного взноса в смету (резерв роли: ${formatNumber.format(budget)} млн ₽)`;
+            if (baseQ[roleId].defaults) baseQ[roleId].defaults.max_money = budget;
+            const prevCap = this.draft?.answers?.[roleId]?.max_money;
+            if (Number.isInteger(prevCap) && prevCap > budget) {
+              this.draft.answers[roleId].max_money = budget;
+            }
+          }
+        }
+      }
+      this.questionnaires = baseQ;
+      this.calibratedRoleSchema = baseSchema;
+    }
+
+    renderRoleBriefing(roleId) {
+      const box = $('role-briefing');
+      if (!box) return;
+      const scenarioId = this.draft?.scenarioId || this.game?.scenario?.scenario_id;
+      const card = this.scenarioCard(scenarioId);
+      const brief = card?.role_briefings?.[roleId];
+      if (!card || !brief) {
+        box.hidden = true;
+        box.replaceChildren();
+        return;
+      }
+      box.hidden = false;
+      const top = element('div', null, 'role-briefing-top');
+      top.append(
+        element(
+          'span',
+          `Сценарий «${card.title}» (${card.difficulty_label}) · Смета ${formatNumber.format(card.project_cost_millions)} млн ₽`,
+          'role-briefing-meta',
+        ),
+      );
+      const switchLink = element('a', 'Сменить сценарий', 'role-briefing-switch');
+      switchLink.href = '#scenarios';
+      top.append(switchLink);
+
+      const goal = element('h2', `Цель: ${brief.goal_title_ui}`, 'role-briefing-goal');
+      goal.id = 'briefing-goal-title';
+      const hook = element('p', brief.hook_ui, 'role-briefing-hook');
+      const kpi = element('p', brief.kpi_goal_ui, 'role-briefing-kpi');
+      const focusParts = brief.focus_metrics?.length
+        ? `Ориентиры: ${brief.focus_metrics.join(' · ')}. `
+        : '';
+      const hint = element('p', `${focusParts}Агенты этого брифинга не видят — переведите цель в настройки профиля ниже.`, 'role-briefing-focus');
+      box.replaceChildren(top, goal, hook, kpi, hint);
     }
 
     saveDraft() {
@@ -698,6 +943,7 @@
       this.selectedRole = roleId;
       this.draft.selectedRole = roleId;
       this.notice('settings-error');
+      this.renderRoleBriefing(roleId);
       const form = $('role-settings');
       const role = this.roles.find(({ id }) => id === roleId);
       const heading = element('h2', role.name, 'questionnaire-title');
@@ -778,14 +1024,15 @@
       const answers = this.draft.answers[roleId];
       const budget = element('section', null, 'questionnaire-section funding-section');
       const budgetHeader = element('header', null, 'question-group-heading');
-      const reserve = this.game.scenario.role_settings_schema?.[roleId]?.pledged_rub_max;
+      const schema = this.calibratedRoleSchema || this.game.scenario.role_settings_schema;
+      const reserve = schema?.[roleId]?.pledged_rub_max;
       budgetHeader.append(element('h3', 'Бюджет стороны'));
       if (Number.isInteger(reserve)) budgetHeader.append(element('span', `${formatNumber.format(reserve / 1_000_000)} млн ₽`));
       budget.append(budgetHeader);
 
       const terms = element('section', null, 'questionnaire-section');
       terms.append(element('header', null, 'question-group-heading'));
-      terms.firstChild.append(element('h3', 'Условия переговоров'));
+      terms.firstChild.append(element('h3', 'Стратегия переговоров'));
 
       for (const question of this.questionnaires[roleId].fields) {
         const value = answers[question.id];
@@ -973,9 +1220,10 @@
         this.settingsError(roleId, missing.id, message);
         return;
       }
+      const scenarioId = this.draft.scenarioId || this.game.scenario.scenario_id;
       const payload = this.draft.mode === 'automatic'
-        ? { mode: 'automatic' }
-        : { mode: 'manual', answers: this.draft.answers };
+        ? { mode: 'automatic', scenario_id: scenarioId }
+        : { mode: 'manual', scenario_id: scenarioId, answers: this.draft.answers };
       let saved;
       try {
         saved = await api(`/${id}/settings`, 'PUT', payload);
@@ -1445,14 +1693,17 @@
 
       if (kpis) {
         container.append(element('h3', 'Личная выгода сторон'));
+        const roleOrder = ['industrial_holding', 'city_administration', 'regional_government', 'city_residents', 'environmental_ngo'];
+        const hasScenario = roleOrder.some((roleId) => kpis[roleId]?.scenario_delta_mln !== undefined);
         const table = element('table', null, 'metrics-table');
         const head = element('thead');
         const hr = element('tr');
-        hr.append(element('th', 'Роль'), element('th', 'Личная выгода (10 лет)'), element('th', 'Здоровье / Умерли'));
+        hr.append(element('th', 'Роль'), element('th', 'Личная выгода (10 лет)'));
+        if (hasScenario) hr.append(element('th', 'Эффект сценария'));
+        hr.append(element('th', 'Здоровье / Умерли'));
         head.append(hr);
         table.append(head);
         const body = element('tbody');
-        const roleOrder = ['industrial_holding', 'city_administration', 'regional_government', 'city_residents', 'environmental_ngo'];
         for (const roleId of roleOrder) {
           const kpi = kpis[roleId];
           if (!kpi) continue;
@@ -1461,8 +1712,13 @@
           tr.append(
             element('td', this.roleName(roleId)),
             element('td', formatSignedMln(kpi.total_mln), `num ${kpiCls}`.trim()),
-            element('td', `${formatNumber.format(kpi.lost_health)} / ${formatNumber.format(kpi.deaths)}`, 'num'),
           );
+          if (hasScenario) {
+            const sVal = kpi.scenario_delta_mln;
+            const sCls = Number(sVal) < 0 ? 'metric-alert' : '';
+            tr.append(element('td', sVal != null ? formatSignedMln(sVal) : '—', `num ${sCls}`.trim()));
+          }
+          tr.append(element('td', `${formatNumber.format(kpi.lost_health)} / ${formatNumber.format(kpi.deaths)}`, 'num'));
           body.append(tr);
         }
         table.append(body);
@@ -1540,6 +1796,15 @@
             );
             dl.append(row);
           }
+          for (const eff of kpi.scenario_effects || []) {
+            if (eff.triggered) continue;
+            const row = element('div');
+            row.append(
+              element('dt', `Условия сценария: ${eff.label}`),
+              element('dd', '0 млн ₽'),
+            );
+            dl.append(row);
+          }
           wrap.append(dl);
           body.append(wrap);
         }
@@ -1605,9 +1870,12 @@
       }
       if (result) {
         $('outcome-title').textContent = result.outcome_title;
-        $('newspaper-horizon').textContent = result.period_months === 120
+        const horizonText = result.period_months === 120
           ? 'Город через 10 лет'
           : `Город через ${result.period_months} мес.`;
+        $('newspaper-horizon').textContent = result.scenario_title
+          ? `${result.scenario_title} · ${horizonText}`
+          : horizonText;
         $('final-photo').hidden = !result.image_url;
         if (result.image_url) $('consequence-photo').src = result.image_url;
         else $('consequence-photo').removeAttribute('src');
