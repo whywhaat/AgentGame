@@ -1700,7 +1700,6 @@
         const hr = element('tr');
         hr.append(element('th', 'Роль'), element('th', 'Личная выгода (10 лет)'));
         if (hasScenario) hr.append(element('th', 'Эффект сценария'));
-        hr.append(element('th', 'Здоровье / Умерли'));
         head.append(hr);
         table.append(head);
         const body = element('tbody');
@@ -1718,7 +1717,6 @@
             const sCls = Number(sVal) < 0 ? 'metric-alert' : '';
             tr.append(element('td', sVal != null ? formatSignedMln(sVal) : '—', `num ${sCls}`.trim()));
           }
-          tr.append(element('td', `${formatNumber.format(kpi.lost_health)} / ${formatNumber.format(kpi.deaths)}`, 'num'));
           body.append(tr);
         }
         table.append(body);

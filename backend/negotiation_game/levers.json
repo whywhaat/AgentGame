@@ -7,7 +7,7 @@
     "allowed": ["shared", "holding", "city"],
     "owner": "Региональная власть",
     "default": "shared",
-    "description": "Юридическое признание вины: shared (обоюдная вина — компромисс), holding (вина завода), city (вина города)"
+    "description": "Юридическое признание вины: shared (обоюдная вина города и холдинга), holding (вина завода), city (вина города)"
   },
   {
     "id": "plant_mode",

@@ -196,6 +196,7 @@
           "role_id": "regional_government",
           "type": "condition_delta",
           "label": "Доверие надзора за честный вклад региона (≥ 300 млн ₽)",
+          "miss_label": "Бонус доверия надзора не получен (нужен взнос ≥ 300 млн ₽ и сбор ≥ 90%)",
           "delta_mln": 120,
           "all": [
             {"metric": "accepted", "op": "==", "value": true},
@@ -294,6 +295,7 @@
           "role_id": "industrial_holding",
           "type": "condition_delta",
           "label": "Сохранение квалифицированных кадров",
+          "miss_label": "Бонус за сохранение кадров не получен (миграция ниже −1 000 чел.)",
           "delta_mln": 150,
           "all": [
             {"metric": "net_migration", "op": ">=", "value": -1000}
@@ -427,6 +429,7 @@
           "role_id": "industrial_holding",
           "type": "condition_delta",
           "label": "Льготный «зелёный» заём и госзаказ (НДТ, ESG ≥ 90, без скандала)",
+          "miss_label": "Льготный «зелёный» заём не получен (нужны НДТ, ESG ≥ 90, без вины холдинга и крит. ОВОС)",
           "delta_mln": 180,
           "all": [
             {"metric": "accepted", "op": "==", "value": true},
@@ -470,6 +473,7 @@
           "role_id": "city_residents",
           "type": "condition_delta",
           "label": "Правовая защита и компенсации (вина холдинга, без моратория, датчики)",
+          "miss_label": "Правовая защита и компенсации не получены (нужны вина холдинга, отказ от моратория и датчики)",
           "delta_mln": 80,
           "all": [
             {"metric": "accepted", "op": "==", "value": true},

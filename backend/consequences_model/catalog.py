@@ -79,7 +79,7 @@ TECHNOLOGY_MODES = (TECHNOLOGY_BASIC, TECHNOLOGY_NDT)
 TECHNOLOGY_LABELS = {TECHNOLOGY_BASIC: "базовый ремонт", TECHNOLOGY_NDT: "НДТ"}
 GUILT_ON_HOLDING = "holding"
 GUILT_ON_CITY = "city"
-GUILT_LABELS = {"shared": "обоюдная", GUILT_ON_HOLDING: "на холдинге", GUILT_ON_CITY: "на городе"}
+GUILT_LABELS = {"shared": "обоюдная (город и холдинг)", GUILT_ON_HOLDING: "на холдинге", GUILT_ON_CITY: "на городе"}
 
 # Включённые «да/нет»-условия — обязательства владельца; режим комбината — при 70%; технология — при НДТ.
 YES_NO_CONDITIONS = (WATER, TARIFFS, TAX_RELIEF, SENSORS, MORATORIUM, PUBLIC_OVERSIGHT, PDK_PLAN)
