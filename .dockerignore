@@ -5,6 +5,8 @@
 !backend/consequences_model/config.json
 !backend/economy/*.py
 !backend/economy/config.json
+!backend/scenarios/*.py
+!backend/scenarios/*.json
 !backend/negotiation_game/*.py
 !backend/negotiation_game/levers.json
 !backend/web_backend/*.py
