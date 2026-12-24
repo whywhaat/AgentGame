@@ -20,8 +20,8 @@ from .game_contract import (
     scenario_contract,
     votes,
 )
-from .questionnaires import MILLION, QUESTIONNAIRES, vote_objections
-from .scenario import game_profiles, split_game_options
+from .questionnaires import MILLION, vote_objections
+from .scenario import game_profiles, resolve_scenario_id, split_game_options
 
 logger = logging.getLogger(__name__)
 SESSION_TTL = timedelta(days=7)
@@ -75,16 +75,13 @@ class GameSession:
         self.history_offset = 0
         self.save = None
 
+    def current_scenario_id(self):
+        saved = (self.state.get("settings") or {}).get("scenario_id")
+        current = (self.state.get("scenario") or {}).get("scenario_id")
+        return resolve_scenario_id(saved or current)
+
     def draft_scenario(self):
-        current = scenario_contract(self.options)
-        scenario = {
-            **self.state["scenario"],
-            "max_bargaining_turns": current["max_bargaining_turns"],
-            "max_dialogue_messages": current["max_dialogue_messages"],
-        }
-        if "questionnaires" in scenario:
-            scenario["questionnaires"] = QUESTIONNAIRES
-        return scenario
+        return scenario_contract(self.options, scenario_id=self.current_scenario_id())
 
     def public(self):
         state = self.state
@@ -234,8 +231,10 @@ class GameSession:
         await self.begin_phase("preparing_protocol")
         self.state["protocol"] = make_protocol(state, levers)
         await self.begin_phase("forecasting")
+        scenario_id = state.get("scenario_id") or self.current_scenario_id()
         raw = {
             "status": "completed",
+            "scenario_id": scenario_id,
             "state": state,
             "total_cost": total_cost,
             "players": [
@@ -256,6 +255,7 @@ class GameSession:
             basis="proposed_protocol",
             images=False,
             roll_events=False,
+            scenario_id=scenario_id,
         )
 
     def forecast_context(self):
@@ -296,6 +296,7 @@ class GameSession:
             images=self.images,
             seed=seed,
             roll_events=True,
+            scenario_id=raw.get("scenario_id"),
         )
 
     async def calculate_result(self):
@@ -306,7 +307,8 @@ class GameSession:
         self.emit("game.completed")
 
     async def play(self, factory, options, *, model_request_lock=None):
-        settings, engine_options = split_game_options(options)
+        scenario_id = self.current_scenario_id()
+        settings, engine_options = split_game_options(options, scenario_id=scenario_id)
         engine = NegotiationEngine()
         for key, value in engine_options.items():
             setattr(engine, key, value)
@@ -315,9 +317,10 @@ class GameSession:
         engine.players = game_profiles(
             {role["role_id"]: role["strategy"] for role in roles if role["strategy"]},
             factory,
+            scenario_id=scenario_id,
         )
         engine.settings = settings
-        engine.settings["levers"] = questionnaire_levers()
+        engine.settings["levers"] = questionnaire_levers(scenario_id=scenario_id)
         budget_by_id = {profile["id"]: int(profile["budget"]) for profile in engine.players}
         roles = [
             {
@@ -349,6 +352,7 @@ class GameSession:
                 "voting_summary",
             )
         }
+        self.record["result_input"]["scenario_id"] = scenario_id
         self.record["result_input"]["players"] = [
             {key: role[key] for key in ("id", "name", "budget")}
             for role in raw["players"]

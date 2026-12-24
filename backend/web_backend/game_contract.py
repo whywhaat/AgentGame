@@ -6,14 +6,28 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, Strict
 
 from consequences_model import forecast
 from consequences_model.catalog import HORIZON_MONTHS, TIMELINE_MONTHS
-from economy import spent_on_role_levers_rub
+from economy import lever_cost_rub, lever_effect_summary, spent_on_role_levers_rub
 from negotiation_game.defaults import get_default_levers
 from negotiation_game.ovos import assess_procedural_ovos
 from negotiation_game.rules import is_owner
+from scenarios import scenario_lever_overrides
 
-from .questionnaires import MILLION, QUESTIONNAIRES, build_strategy, questionnaire_answers
+from .questionnaires import (
+    MILLION,
+    QUESTIONNAIRES,
+    build_strategy,
+    questionnaire_answers,
+    questionnaires_for_scenario,
+)
 from .results import ROLE_BY_NAME, VOTES, illustration
-from .scenario import ROLES, game_settings, max_dialogue_messages, public_scenario
+from .scenario import (
+    ROLES,
+    game_settings,
+    max_dialogue_messages,
+    public_scenario,
+    resolve_scenario_id,
+    scenario_roles,
+)
 
 
 class RequestBody(BaseModel):
@@ -33,11 +47,13 @@ ROLE_LEVERS = {role["player_id"]: [lever for lever in LEVERS if is_owner(lever["
 
 class ManualSettings(RequestBody):
     mode: Literal["manual"]
+    scenario_id: StrictStr | None = None
     answers: dict[str, dict[str, Answer]]
 
 
 class AutomaticSettings(RequestBody):
     mode: Literal["automatic"]
+    scenario_id: StrictStr | None = None
 
 
 SetupSettings = Annotated[ManualSettings | AutomaticSettings, Field(discriminator="mode")]
@@ -104,6 +120,8 @@ class Questionnaire(BaseModel):
 
 
 class Scenario(BaseModel):
+    scenario_id: str | None = None
+    scenario_title: str | None = None
     title: str
     briefing: str
     version: str
@@ -129,6 +147,7 @@ class SavedRoleSettings(BaseModel):
 class SavedSettings(BaseModel):
     roles: list[SavedRoleSettings]
     setup_mode: SetupMode | None = Field(default=None, exclude_if=lambda value: value is None)
+    scenario_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 Phase = Literal["positions", "negotiation", "amendments", "preparing_protocol", "forecasting", "voting",
@@ -179,6 +198,8 @@ class Projection(BaseModel):
     protocol_version: int
     basis: Literal["proposed_protocol", "accepted_protocol", "no_agreement"]
     period_months: int
+    scenario_id: str | None = None
+    scenario_title: str | None = None
     outcome_title: str
     executed_rub: float
     commissioning_month: int | None
@@ -248,54 +269,88 @@ class EventPage(BaseModel):
 ERROR_RESPONSES = {status: {"model": ApiError} for status in (404, 409, 422)}
 
 
-def settings_schema() -> dict:
+def settings_schema(scenario_id: str | None = None) -> dict:
+    resolved = resolve_scenario_id(scenario_id)
+    roles = scenario_roles(resolved)
+    lever_overrides = scenario_lever_overrides(resolved)
     return {role["player_id"]: {
-        "pledged_rub_max": int(role["budget_millions"] * 1_000_000),
+        "pledged_rub_max": int(role["budget_millions"] * MILLION),
         "conditions": [{"id": item["id"], "label": item["title"], "description": item["description"],
                         "type": {"bool": "boolean", "int": "integer", "str": "string"}[item["type"]],
-                        "required": False, "default": item["default"], "cost_rub": int(item.get("cost", 0)),
+                        "required": False, "default": item["default"],
+                        "cost_rub": int(lever_cost_rub(item["id"], lever_overrides=lever_overrides)),
                         **{key: item[key] for key in ("allowed", "min_value", "max_value") if key in item}}
                        for item in ROLE_LEVERS[role["player_id"]]],
-    } for role in ROLES}
+    } for role in roles}
 
 
-def scenario_contract(overrides: dict | None = None) -> dict:
-    return {**public_scenario(overrides), "version": "1", "role_order": [role["player_id"] for role in ROLES],
-            "role_settings_schema": settings_schema(), "questionnaires": QUESTIONNAIRES}
+def scenario_contract(overrides: dict | None = None, *, scenario_id: str | None = None) -> dict:
+    resolved = resolve_scenario_id(scenario_id)
+    roles = scenario_roles(resolved)
+    return {
+        **public_scenario(overrides, scenario_id=resolved),
+        "version": "2",
+        "role_order": [role["player_id"] for role in roles],
+        "role_settings_schema": settings_schema(resolved),
+        "questionnaires": questionnaires_for_scenario(resolved),
+    }
 
 
-def default_settings() -> dict:
-    return {"roles": [{"role_id": role_id, "pledged_rub": 0, "strategy": None,
-                       "conditions": {lever["id"]: lever["default"] for lever in levers},
-                       "spent_on_conditions_rub": 0} for role_id, levers in ROLE_LEVERS.items()]}
+def default_settings(scenario_id: str | None = None) -> dict:
+    resolved = resolve_scenario_id(scenario_id)
+    return {
+        "scenario_id": resolved,
+        "roles": [{"role_id": role_id, "pledged_rub": 0, "strategy": None,
+                   "conditions": {lever["id"]: lever["default"] for lever in levers},
+                   "spent_on_conditions_rub": 0} for role_id, levers in ROLE_LEVERS.items()],
+    }
 
 
-def questionnaire_levers() -> list[dict]:
+def questionnaire_levers(scenario_id: str | None = None) -> list[dict]:
+    resolved = resolve_scenario_id(scenario_id)
+    lever_overrides = scenario_lever_overrides(resolved)
     minimum, maximum = TIMELINE_MONTHS
-    return [{**lever, "min_value": minimum, "max_value": maximum,
-             "description": f"Срок ввода очистных сооружений в месяцах. Допустимы целые числа от {minimum} до {maximum}."}
-            if lever["id"] == "timeline" else lever for lever in LEVERS]
+    result = []
+    for lever in LEVERS:
+        updated = {**lever, "cost": int(lever_cost_rub(lever["id"], lever_overrides=lever_overrides))}
+        effect = lever_effect_summary(lever["id"], lever_overrides=lever_overrides)
+        if effect:
+            updated["effect_hint"] = effect
+        if lever["id"] == "timeline":
+            updated["min_value"] = minimum
+            updated["max_value"] = maximum
+            updated["description"] = (
+                f"Срок ввода очистных сооружений в месяцах. Допустимы целые числа от {minimum} до {maximum}."
+            )
+        result.append(updated)
+    return result
 
 
-def spent_on_conditions(role_id: str, values: dict) -> int:
-    return spent_on_role_levers_rub(role_id, values)
+def spent_on_conditions(role_id: str, values: dict, *, scenario_id: str | None = None) -> int:
+    lever_overrides = scenario_lever_overrides(resolve_scenario_id(scenario_id))
+    return spent_on_role_levers_rub(role_id, values, lever_overrides=lever_overrides)
 
 
 def validate_setup_settings(settings: SetupSettings) -> tuple[dict, list]:
+    try:
+        scenario_id = resolve_scenario_id(settings.scenario_id)
+    except KeyError:
+        return {}, [{"path": ["scenario_id"], "message": f"Неизвестный сценарий: {settings.scenario_id!r}."}]
+    questionnaires = questionnaires_for_scenario(scenario_id)
     if isinstance(settings, AutomaticSettings):
-        answers = {role_id: data["defaults"] for role_id, data in QUESTIONNAIRES.items()}
+        answers = {role_id: data["defaults"] for role_id, data in questionnaires.items()}
     else:
         answers = settings.answers
-    answers, errors = questionnaire_answers(answers)
+    answers, errors = questionnaire_answers(answers, scenario_id=scenario_id)
     if errors:
         return {}, errors
 
     roles = []
-    for role in ROLES:
+    for role in scenario_roles(scenario_id):
         role_id = role["player_id"]
         values = answers[role_id]
         levers = ROLE_LEVERS[role_id]
-        # Conditional offers and autonomous OVOS levers not present in questionnaires start at their defaults.
+        # Условия протокола начинают с дефолтных значений; модели согласуют их самостоятельно.
         conditions = {
             lever["id"]: (
                 values[lever["id"]]
@@ -304,11 +359,15 @@ def validate_setup_settings(settings: SetupSettings) -> tuple[dict, list]:
             )
             for lever in levers
         }
-        roles.append({"role_id": role_id, "answers": values,
-                      "conditions": conditions, "pledged_rub": values.get("start_money", 0) * MILLION,
-                      "strategy": build_strategy(role_id, values, levers, role["budget_millions"]),
-                      "spent_on_conditions_rub": spent_on_conditions(role_id, conditions)})
-    return {"setup_mode": settings.mode, "roles": roles}, []
+        roles.append({
+            "role_id": role_id,
+            "answers": values,
+            "conditions": conditions,
+            "pledged_rub": values.get("start_money", 0) * MILLION,
+            "strategy": build_strategy(role_id, values, levers, role["budget_millions"], scenario_id=scenario_id),
+            "spent_on_conditions_rub": spent_on_conditions(role_id, conditions, scenario_id=scenario_id),
+        })
+    return {"setup_mode": settings.mode, "scenario_id": scenario_id, "roles": roles}, []
 
 
 def make_protocol(state: dict, levers: list[dict]) -> dict:
@@ -356,14 +415,23 @@ def projection(
     images: bool,
     seed: int | None = None,
     roll_events: bool = True,
+    scenario_id: str | None = None,
 ) -> dict:
     is_final = basis != "proposed_protocol"
-    prediction = forecast(raw, seed=seed, roll_events=(roll_events and is_final))
+    resolved_scenario = scenario_id if scenario_id is not None else raw.get("scenario_id")
+    prediction = forecast(
+        raw,
+        seed=seed,
+        roll_events=(roll_events and is_final),
+        scenario_id=resolved_scenario,
+    )
     outcome = prediction["outcome"]
     payload = {
         "protocol_version": version,
         "basis": basis,
         "period_months": HORIZON_MONTHS,
+        "scenario_id": prediction.get("scenario_id"),
+        "scenario_title": prediction.get("scenario_title"),
         "outcome_title": outcome["name"],
         "executed_rub": prediction["paid"],
         "commissioning_month": prediction["commissioning_month"],

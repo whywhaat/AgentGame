@@ -9,6 +9,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from langchain_openai import ChatOpenAI
 
+from scenarios import default_scenario_id, public_scenario_cards
+
 from .analysis_api import register_analysis_routes
 from .auth import protect_origin, register_auth_routes
 from .database import Database
@@ -82,6 +84,13 @@ def create_app(
     @app.get("/api/v1/scenario")
     async def scenario():
         return public_scenario(options)
+
+    @app.get("/api/v1/scenarios")
+    async def list_scenarios():
+        return {
+            "default_scenario": default_scenario_id(),
+            "scenarios": public_scenario_cards(),
+        }
 
     @app.get("/api/v1/illustrations/{outcome_id}.png", include_in_schema=False)
     async def get_illustration(outcome_id: str):
