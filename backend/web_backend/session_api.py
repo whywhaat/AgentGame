@@ -13,6 +13,7 @@ from fastapi import Header, Query, Request, Response
 
 from .auth import account
 from .game_contract import (
+    ApiError,
     ERROR_RESPONSES,
     EventPage,
     GameSnapshot,
@@ -20,11 +21,14 @@ from .game_contract import (
     scenario_contract,
     validate_setup_settings,
 )
+from .instruction_guard import check_instructions
 from .sessions import COOKIE, SESSION_TTL, GameSession, error, logger, now
 
 ROOT_PATH = "/api/v1/games"
 NOT_FOUND = "Партия не найдена."
 GAME_OWNER_COOKIE = "city_n_game_owner"
+SETUP_RESPONSES = {**ERROR_RESPONSES, 503: {"model": ApiError}}
+SETTINGS_CHANGED = "Настройки изменились в другой вкладке. Нажмите «Готово», чтобы сохранить свою анкету."
 
 
 class InteractiveGames:
@@ -268,7 +272,7 @@ def register_session_routes(app, games):
     @app.put(
         f"{ROOT_PATH}/{{game_id}}/settings",
         response_model=GameSnapshot,
-        responses=ERROR_RESPONSES,
+        responses=SETUP_RESPONSES,
     )
     async def save_settings(game_id: str, settings: SetupSettings, request: Request):
         session = games.require(game_id, request)
@@ -276,23 +280,33 @@ def register_session_routes(app, games):
             raise error(
                 409, "SETTINGS_LOCKED", "Настройки зафиксированы после запуска."
             )
+        previous_settings = session.state["settings"]
         values, errors = validate_setup_settings(
             settings,
             fallback_scenario_id=session.current_scenario_id(),
         )
         if errors:
             raise error(422, "INVALID_SETTINGS", "Проверьте настройки ролей.", errors)
+        await check_instructions(values, games.factory, games.model_request_lock)
+        if (
+            games.require(game_id, request) is not session
+            or session.state["settings"] is not previous_settings
+        ):
+            raise error(409, "SETTINGS_CHANGED", SETTINGS_CHANGED)
+        if session.state["status"] != "draft":
+            raise error(409, "SETTINGS_LOCKED", "Настройки зафиксированы после запуска.")
         session.state["settings"] = values
         session.state["scenario"] = scenario_contract(games.options, scenario_id=values["scenario_id"])
         session.record["settings_saved"] = True
         session.emit("settings.saved")
         session.record["settings_revision"] = session.state["last_event_id"]
+        session.record["checked_settings_revision"] = session.record["settings_revision"]
         return session.public()
 
     @app.post(
         f"{ROOT_PATH}/{{game_id}}/start",
         response_model=GameSnapshot,
-        responses=ERROR_RESPONSES,
+        responses=SETUP_RESPONSES,
     )
     async def start(
         game_id: str,
@@ -304,8 +318,7 @@ def register_session_routes(app, games):
         session = games.require(game_id, request)
         started = False
 
-        def apply():
-            nonlocal started
+        def verify_start():
             if (
                 session.state["status"] == "cancelled"
                 and session.state["phase"] is None
@@ -328,13 +341,18 @@ def register_session_routes(app, games):
                         None,
                     )
                 if settings_revision != current:
-                    message = "Настройки изменились в другой вкладке. " + (
-                        "Нажмите «Готово», чтобы сохранить свою анкету."
+                    message = (
+                        SETTINGS_CHANGED
                         if draft
-                        else "Партия уже запущена с другой версией анкеты."
+                        else "Настройки изменились в другой вкладке. "
+                        "Партия уже запущена с другой версией анкеты."
                     )
                     raise error(409, "SETTINGS_CHANGED", message)
-            if draft:
+            return draft
+
+        def apply():
+            nonlocal started
+            if verify_start():
                 session.state.update(
                     status="running",
                     phase="positions",
@@ -343,6 +361,20 @@ def register_session_routes(app, games):
                 session.emit("phase.changed")
                 started = True
             return session.public()
+
+        checked_revision = session.record.get("checked_settings_revision")
+        if (
+            (checked_revision is None or checked_revision != session.record.get("settings_revision"))
+            and key not in session.record["commands"]
+            and verify_start()
+        ):
+            settings = session.state["settings"]
+            await check_instructions(settings, games.factory, games.model_request_lock)
+            if (
+                games.require(game_id, request) is not session
+                or session.state["settings"] is not settings
+            ):
+                raise error(409, "SETTINGS_CHANGED", SETTINGS_CHANGED)
 
         result = session.command(key, "start", settings_revision, apply)
         if started:

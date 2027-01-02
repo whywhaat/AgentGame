@@ -17,7 +17,7 @@ from .scenario import resolve_scenario_id, scenario_roles
 RAW_TEMPLATE = json.loads(
     Path(__file__).with_name("questionnaires.json").read_text(encoding="utf-8")
 )
-MAX_CUSTOM_INSTRUCTIONS = 6000
+MAX_CUSTOM_INSTRUCTIONS = 3000
 FINANCIAL_FIELDS = frozenset({"max_money"})
 
 
@@ -97,7 +97,7 @@ def questionnaire_answers(
                 ):
                     reject([role_id, field_id], "Выберите один из предложенных вариантов.")
                     continue
-            elif not isinstance(value, str) or len(value.strip()) > MAX_CUSTOM_INSTRUCTIONS:
+            elif not isinstance(value, str) or len(value) > MAX_CUSTOM_INSTRUCTIONS:
                 reject([role_id, field_id], f"Введите текст длиной до {MAX_CUSTOM_INSTRUCTIONS} символов.")
                 continue
             normalized[field_id] = value.strip() if field_id == "custom_instructions" else value

@@ -1117,7 +1117,7 @@
         } else if (question.options.length) {
           this.settingOptions(group, roleId, question, value, update);
         } else {
-          const input = Object.assign(element('textarea'), { value: value ?? '', rows: 3, maxLength: 6000 });
+          const input = Object.assign(element('textarea'), { value: value ?? '', rows: 3, maxLength: 3000 });
           input.placeholder = 'Ваши аргументы или условия';
           input.required = question.required;
           this.settingField(group, question.label, question.id, input, (field) => update(field.value), question.hint);
@@ -1272,6 +1272,20 @@
       (field || $('questionnaire-title')).focus();
     }
 
+    showSetupError(error) {
+      if (error.code === 'INSTRUCTION_CHECK_UNAVAILABLE') {
+        this.notice('settings-error', error.message);
+        return true;
+      }
+      const issue = error.field_errors?.[0];
+      const path = issue?.path || [];
+      const answersIndex = path.indexOf('answers');
+      const roleId = answersIndex === -1 ? null : path[answersIndex + 1];
+      if (!this.roles.some(({ id: known }) => known === roleId)) return false;
+      this.settingsError(roleId, path.slice(answersIndex + 2).join('.'), issue.message);
+      return true;
+    }
+
     async start() {
       const id = this.game.game_id;
       const editingSettings = () => this.currentScreen === 'settings' &&
@@ -1295,15 +1309,7 @@
       try {
         saved = await api(`/${id}/settings`, 'PUT', payload);
       } catch (error) {
-        const issue = error.field_errors?.[0];
-        const path = issue?.path || [];
-        const answersIndex = path.indexOf('answers');
-        const roleId = answersIndex === -1 ? null : path[answersIndex + 1];
-        if (this.roles.some(({ id: known }) => known === roleId)) {
-          const field = path.slice(answersIndex + 2).join('.');
-          this.settingsError(roleId, field, issue.message);
-          return;
-        }
+        if (this.showSetupError(error)) return;
         if (error.status !== 409) throw error;
         this.apply(await api(`/${id}`), true);
         throw error;
@@ -1314,6 +1320,7 @@
       try {
         await this.command('/start', undefined, { 'X-Settings-Revision': String(saved.last_event_id) });
       } catch (error) {
+        if (this.showSetupError(error)) return;
         if (!(error instanceof TypeError)) throw error;
         const current = await api(`/${id}`);
         if (current.status === 'draft' || JSON.stringify(current.settings) !== JSON.stringify(saved.settings)) throw error;
